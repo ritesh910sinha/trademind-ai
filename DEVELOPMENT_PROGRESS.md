@@ -1,8 +1,8 @@
 # TradeMind AI — Development Progress
 
 **Updated:** 27 November 2026  
-**Current phase:** Stage 1 — skeleton  
-**Status:** Architecture approved; Stage 1 built, awaiting CI and review.
+**Current phase:** Stage 2 — identity and data boundary  
+**Status:** Stage 1 merged. Stage 2 built, CI green, in review.
 
 ## Decisions (approved 27 November 2026)
 
@@ -21,7 +21,7 @@
 - Researched Groww API, NSE market-data policy, and SEBI IA/RA/retail API-trading materials.
 - Proposed database entities, API outline, repository structure, system flow, risk boundaries, and staged roadmap.
 
-### Stage 1 — Skeleton (in review)
+### Stage 1 — Skeleton (merged, PR #1)
 - Monorepo layout: `apps/api`, `apps/web`, `libs/quant`, `infra`, `docs/decisions`.
 - Django API: env-driven settings (no secrets in source), PostgreSQL with SQLite fallback for quick local tests, Celery app on Redis, `X-Request-ID` middleware, JSON error envelope, `/api/v1/health/live` and `/api/v1/health/ready` (checks Postgres + Redis, 503 when degraded).
 - React + TypeScript + Tailwind (Vite) shell showing API readiness; dev proxy to the API.
@@ -30,14 +30,27 @@
 - `.env.example`, `.gitignore`, `.dockerignore`, README run instructions, ADR 0001.
 - CI: quant tests; Django `check --deploy`, migration drift check, pytest, live readiness against real Postgres/Redis; web typecheck/test/build; compose config validation.
 
-**Verified locally:** quant tests pass; all Python compiles; compose config validates; JSON/YAML configs parse.  
-**Not yet verified:** Django tests, web tests/build and a full `docker compose up`. The authoring workspace could not install packages, so CI on the pull request is the first real run.
+CI passed on the PR and after merge. A full `docker compose up` on a developer machine is still to be confirmed.
 
-**Remaining Stage 1 risks:** dependency ranges are not yet locked (commit `package-lock.json` and a Python lock file at Stage 2); no secret-scanning step in CI yet.
+### Stage 2 — Identity and data boundary (in review, PR #2)
+- **Identity:** custom user model (UUID, email login, case-insensitive), session auth for the same-origin web app, CSRF-protected login, logout, `/me`. MFA flag stored; enforcement deferred to Stage 7.
+- **Tenancy:** tenants, memberships with roles (viewer < analyst < admin < owner). Server-side tenant resolution from `X-Tenant-ID`; non-member tenants return 404 so IDs can't be probed; `for_tenant()` refuses unscoped queries. `create_tenant` command for the single-owner start.
+- **Audit and outbox:** append-only audit events enforced in the ORM and by a PostgreSQL trigger; login success/failure (failed-login emails stored only as a hash), logout and tenant creation are audited. Transactional outbox with retry/backoff, dispatched every 10 s by Celery beat.
+- **API conventions:** DRF, JSON only, decimals as strings, cursor pagination, one error envelope for every error, rate limits (anon, user, and a strict login limit) backed by Redis.
+- **Market data:** instruments, data sources (licence reference, allowed use, live/synthetic, display permission, retention) and candles with database-enforced OHLC sanity and per-bar provenance (`received_at`, quality flags). Provider adapter contract plus a deterministic synthetic fixture provider (fictional `DEMO*` symbols, IST session times). Whole-batch validation on ingest; `load_fixture_data` command. `/instruments` and `/candles` return source and `as_of` metadata and hide sources not licensed for display.
+- **Web:** sign-in/sign-out, workspace and role, instrument list labelled "Synthetic data only".
+
+**Exit criteria:** cross-tenant isolation tests and migrations pass in CI against PostgreSQL (64 API tests, none skipped, including the DB trigger test). Every stored bar records its source and retrieval time.
+
+**Known limits / carried forward:**
+- Exchange holidays are not modelled yet; the fixture skips weekends only (NSE calendar is Stage 3).
+- Instruments/candles are shared reference data, not tenant-owned; per-tenant data licensing is revisited before multi-tenant launch (Stage 7).
+- Tenant FKs are single-column, not composite `(tenant_id, id)`; isolation is enforced in query scoping and tested. Postgres row-level security remains an option.
+- Lock files (`package-lock.json`, Python lock) and a CI secret-scanning step are still to add; the authoring workspace has no package registry access.
 
 ## Not started
 
-- Stages 2–8 (identity, quant engine, signals, backtest/paper, Groww read-only, SaaS readiness).
+- Stages 3–8 (quant engine, signals, backtest/paper, Groww read-only, SaaS readiness, execution review).
 - Source-level dependency/security/license audits of the referenced projects.
 - Market data provider selection and commercial license negotiation.
 - Indian securities counsel review.
@@ -52,4 +65,4 @@
 
 ## Next step
 
-Get Stage 1 CI green and confirm `docker compose up` from a fresh clone (exit criterion). Then Stage 2: authentication, tenant membership/roles, audit/outbox, rate limits, instrument and data-source schemas, fixture data provider.
+Review and merge Stage 2. Then Stage 3: indicator library (SMA, EMA, RSI, MACD, Bollinger, ATR, VWAP, ADX…), deterministic strategy interface, NSE session/holiday calendar, input-data validation with no-look-ahead checks, and a scanner over fixture data.

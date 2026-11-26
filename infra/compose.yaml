@@ -78,6 +78,24 @@ services:
       redis:
         condition: service_healthy
 
+  beat:
+    <<: *api-env
+    build:
+      context: ..
+      dockerfile: infra/docker/api.Dockerfile
+      args:
+        INSTALL_DEV: "true"
+    environment:
+      POSTGRES_HOST: postgres
+      REDIS_URL: redis://redis:6379/0
+    # Schedules periodic tasks such as outbox dispatch. Run exactly one beat process.
+    command: celery -A config beat --loglevel=INFO --schedule /tmp/celerybeat-schedule
+    volumes:
+      - ../apps/api:/app
+    depends_on:
+      redis:
+        condition: service_healthy
+
   web:
     build:
       context: ..
