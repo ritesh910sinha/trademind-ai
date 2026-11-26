@@ -1,6 +1,7 @@
 # Runtime dependencies for the Django product API.
 # Ranges for Stage 1; pin exact versions (lock file) when Stage 2 begins (ARCHITECTURE.md §2).
 Django>=6.0,<7
+djangorestframework>=3.16,<4
 psycopg[binary]>=3.2,<4
 redis>=5.2,<7
 celery>=5.5,<6
