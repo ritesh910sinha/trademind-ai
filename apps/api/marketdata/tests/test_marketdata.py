@@ -28,7 +28,7 @@ def test_fixture_is_deterministic_and_range_independent():
 
 def test_fixture_bars_are_valid_and_on_tick():
     bars = FixtureProvider().fetch_daily("DEMOGAMMA", date(2025, 1, 1), date(2025, 12, 31)).bars
-    assert len(bars) > 250
+    assert len(bars) > 240  # 249 NSE sessions in 2025
     for bar in bars:
         assert bar.low <= min(bar.open, bar.close) <= max(bar.open, bar.close) <= bar.high
         assert bar.low > 0 and bar.volume > 0

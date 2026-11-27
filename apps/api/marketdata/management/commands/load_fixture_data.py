@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
@@ -28,12 +28,14 @@ class Command(BaseCommand):
     help = "Create the synthetic fixture source and DEMO* instruments, and load their daily bars. Idempotent."
 
     def add_arguments(self, parser):
-        parser.add_argument("--days", type=int, default=365, help="Calendar days to load, ending today (IST).")
+        parser.add_argument("--days", type=int, default=365, help="Calendar days to load, ending on --end.")
+        parser.add_argument("--end", type=date.fromisoformat, help="Last date to load, YYYY-MM-DD (default: today, IST).")
 
     def handle(self, *args, **options):
         if options["days"] < 1:
             raise CommandError("--days must be at least 1.")
-        end = timezone.now().astimezone(IST).date()
+        today = timezone.now().astimezone(IST).date()
+        end = min(options["end"] or today, today)
         start = max(end - timedelta(days=options["days"] - 1), EPOCH)
 
         source = ensure_fixture_source()
