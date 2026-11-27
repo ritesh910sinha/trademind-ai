@@ -12,7 +12,8 @@ from marketdata.quant import candle_to_bar, load_universe
 
 pytestmark = pytest.mark.django_db
 
-AS_OF = "2026-11-27T16:30:00+05:30"  # after Friday's close
+# A session that has closed whenever these tests run (CI may run during market hours).
+AS_OF = "2026-11-26T16:30:00+05:30"  # after Thursday's close
 
 
 def run(*args):
@@ -23,7 +24,7 @@ def run(*args):
 
 @pytest.fixture
 def fixture_data():
-    call_command("load_fixture_data", days=400, end=date(2026, 11, 27), stdout=StringIO())
+    call_command("load_fixture_data", days=400, end=date(2026, 11, 26), stdout=StringIO())
 
 
 def test_fixture_follows_nse_calendar():
@@ -87,12 +88,12 @@ def test_run_scan_json_is_complete_and_reproducible(fixture_data):
     a = json.loads(run("--strategy", "trend_pullback", "--as-of", AS_OF, "--json"))
     b = json.loads(run("--strategy", "trend_pullback", "--as-of", AS_OF, "--json"))
     assert a == b
-    assert a["expected_session"] == "2026-11-27"
+    assert a["expected_session"] == "2026-11-26"
     assert len(a["outcomes"]) == 3
     assert sum(a["counts"].values()) == 3
     for o in a["outcomes"]:
         assert o["skip_reason"] is None, o["detail"]
-        assert o["last_session"] == "2026-11-27"
+        assert o["last_session"] == "2026-11-26"
         assert o["result"]["status"] in {"candidate", "no_signal"}
 
 
