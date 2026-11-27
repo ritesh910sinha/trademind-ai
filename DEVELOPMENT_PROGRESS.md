@@ -1,8 +1,8 @@
 # TradeMind AI — Development Progress
 
 **Updated:** 27 November 2026  
-**Current phase:** Stage 2 — identity and data boundary  
-**Status:** Stages 1 and 2 merged. Learning-from-trades plan proposed (awaiting approval). Next: Stage 3.
+**Current phase:** Stage 3 — quant foundation  
+**Status:** Stages 1–2 and the learning-from-trades plan merged. Stage 3 built, in review.
 
 ## Decisions (approved 27 November 2026)
 
@@ -43,19 +43,35 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 **Exit criteria:** cross-tenant isolation tests and migrations pass in CI against PostgreSQL (64 API tests, none skipped, including the DB trigger test). Every stored bar records its source and retrieval time.
 
 **Known limits / carried forward:**
-- Exchange holidays are not modelled yet; the fixture skips weekends only (NSE calendar is Stage 3).
+- ~~Exchange holidays are not modelled yet~~ — resolved in Stage 3.
 - Instruments/candles are shared reference data, not tenant-owned; per-tenant data licensing is revisited before multi-tenant launch (Stage 7).
 - Tenant FKs are single-column, not composite `(tenant_id, id)`; isolation is enforced in query scoping and tested. Postgres row-level security remains an option.
 - Lock files (`package-lock.json`, Python lock) and a CI secret-scanning step are still to add; the authoring workspace has no package registry access.
 
-### Plan update — learning from trades (proposed, awaiting approval)
+### Plan update — learning from trades (merged, PR #3)
 - Researched retail trader behaviour in India, AI trading journals (global and Indian), broker trade-history access, DPDP consent rules, SEBI's forthcoming AI guidelines and PaRRVA, and backtest-overfitting literature.
 - Added `ARCHITECTURE.md` §13 with a three-layer approach: personal behaviour analytics and a strategy evidence ledger in the MVP; learned signal ranking only post-launch (new Stage 9). Pooled client trades are not used to train price prediction.
 - Folded the work into Stages 4–7, added schema entries (`consent_records`, `signal_outcomes`, `strategy_evidence_snapshots`, `journal_entries`, `broker_imports`, `behaviour_insights`, later `ml_datasets`/`ml_models`) and new compliance gates (DPDP, SEBI AI governance, PaRRVA). Recorded as decision 6 in §12.
 
+### Stage 3 — Quant foundation (in review, PR #4)
+- **NSE calendar** (`trademind_quant.calendar`): Capital Market holidays and special sessions for 2024–2026 transcribed from NSE circulars, including ad-hoc election holidays, Budget-day weekend sessions, Muhurat sessions with their actual times and 2024 DR-drill sessions. Versioned (`nse-cm-2026.11.27`) with sources. `latest_closed_session(as_of)`; dates outside verified years raise an error instead of guessing.
+- **Bars and data quality:** `Bar` model; validation (timezone-aware, IST session date, positive/finite prices, OHLC consistency, volume, ordering/duplicates); `bars_as_of` hides any session not closed by `as_of`; gap detection against the calendar.
+- **Indicators:** SMA, EMA, RSI, MACD, Bollinger, true range, ATR, ADX/+DI/−DI, anchored VWAP, OBV, highest/lowest. Pure Python, warm-up periods explicit, non-finite input rejected. Tested with hand-computed cases, invariants, a no-look-ahead property test, and an independent pandas implementation of each formula.
+- **Strategies:** deterministic interface returning every condition checked, indicator values and tick-rounded reference levels (entry reference, ATR stop, R-multiple target); parameterised, versioned and config-hashed. Built-in `trend_pullback` v1 and `breakout` v1 (long-only).
+- **Scanner:** one outcome per symbol: a result, or a skip reason (no data, invalid data, stale vs the expected session, missing sessions, calendar coverage). Property test: future bars never change a scan.
+- **App wiring:** fixture generator follows the NSE calendar (holidays, special-session times; never emits unclosed sessions; flags dates beyond coverage); `load_fixture_data --end`; `run_scan` management command (text or JSON, parameter overrides, as-of, staleness tolerance). Read-only; no persistence yet.
+
+**Exit criteria:** critical calculations have unit tests (59 quant tests run locally; pandas cross-checks included); as-of/no-look-ahead and malformed/stale-data checks demonstrated in tests.
+
+**Known limits / carried forward:**
+- The calendar must be extended when NSE publishes the 2027 list (usually mid-December) and whenever NSE adds an ad-hoc holiday; scans after 31 Dec 2026 fail loudly until then.
+- Calendar is code data, not the `market_sessions` table yet; move to the database if non-developers need to edit it.
+- Strategies have no demonstrated edge; that is Stage 5's job (backtests with costs, walk-forward, overfitting checks).
+- Corporate actions (splits/bonuses) are not handled; required before backtesting real data.
+
 ## Not started
 
-- Stages 3–8 (quant engine, signals, backtest/paper, Groww read-only, SaaS readiness, execution review).
+- Stages 4–9 (signals and risk gate, backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
 - Source-level dependency/security/license audits of the referenced projects.
 - Market data provider selection and commercial license negotiation.
 - Indian securities counsel review.
@@ -70,4 +86,4 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 
 ## Next step
 
-Approve or edit §13 (decision 6). Then Stage 3: indicator library (SMA, EMA, RSI, MACD, Bollinger, ATR, VWAP, ADX…), deterministic strategy interface, NSE session/holiday calendar, input-data validation with no-look-ahead checks, and a scanner over fixture data.
+Review and merge Stage 3. Then Stage 4: persisted strategies/scan runs/signals with evidence snapshots, the deterministic risk policy and position sizing, signal outcome tracking (§13 layer 2), and an optional LLM explanation layer that cannot bypass the risk gate.

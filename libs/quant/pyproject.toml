@@ -4,13 +4,14 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trademind-quant"
-version = "0.1.0"
-description = "Deterministic quantitative engine for TradeMind AI (indicators, strategies, data validation)."
+version = "0.2.0"
+description = "Deterministic quantitative engine for TradeMind AI: NSE calendar, data validation, indicators, strategies, scanner."
 requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=8.3"]
+# pandas/numpy are test-only: an independent cross-check of the indicator formulas.
+dev = ["pytest>=8.3", "pandas>=2.2", "numpy>=2.0"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

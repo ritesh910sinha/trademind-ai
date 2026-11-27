@@ -1,11 +1,10 @@
 """TradeMind quantitative package.
 
-Pure, deterministic calculations only: indicators, strategy rules and data validation.
-No I/O, no network, no LLM calls. Indicators and strategies arrive in Stage 3
-(see ARCHITECTURE.md §4 and §10).
+Pure, deterministic calculations only: trading calendar, data validation, indicators,
+strategy rules and scanning. No I/O, no network, no LLM calls.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 #: Exchange-local timezone for NSE session dates. Instants are always stored in UTC.
 EXCHANGE_TIMEZONE = "Asia/Kolkata"

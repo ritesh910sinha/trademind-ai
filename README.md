@@ -2,7 +2,7 @@
 
 Research and paper-trading platform for NSE cash equities with a swing-trading workflow. Deterministic quantitative analysis, with optional LLM explanations that can never place orders or invent prices.
 
-**Status:** Stage 2 (identity, tenancy, audit, market-data boundary). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for what's done.
+**Status:** Stage 3 (quant foundation: NSE calendar, indicators, strategies, scanner). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for what's done.
 
 > Research and education only. Not investment advice. The MVP has no live order placement.
 
@@ -11,7 +11,8 @@ Research and paper-trading platform for NSE cash equities with a swing-trading w
 ```text
 apps/api/        Django product API, Celery tasks
 apps/web/        React + TypeScript + Tailwind (Vite)
-libs/quant/      Pure-Python quantitative package (no I/O)
+libs/quant/      Pure-Python quant package (no I/O): NSE calendar, bar validation,
+                 indicators, strategies, scanner
 infra/           Docker Compose and Dockerfiles
 docs/decisions/  Architecture decision records
 ```
@@ -48,6 +49,17 @@ docker compose -f infra/compose.yaml exec api python manage.py createsuperuser
 ```
 
 Then sign in at http://localhost:5173.
+
+### Run a scan
+
+```bash
+# Strategies: trend_pullback, breakout. Read-only; prints each symbol's result or why it was skipped.
+docker compose -f infra/compose.yaml exec api python manage.py run_scan --strategy breakout
+docker compose -f infra/compose.yaml exec api python manage.py run_scan --strategy trend_pullback \
+    --as-of 2026-11-27T16:30:00+05:30 --param rsi_low=35 --json
+```
+
+Results are research output on synthetic data, not advice. Saving results as signals comes in Stage 4.
 
 > **Upgrading from Stage 1?** Stage 2 introduces a custom user model, so reset the local database once: `docker compose -f infra/compose.yaml down -v`, then start again.
 
