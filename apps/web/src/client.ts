@@ -17,6 +17,9 @@ export interface CallOptions {
 /** Tenant-scoped API call with CSRF, tenant header and the standard error envelope. */
 export async function call<T = Json>(tenantId: string, path: string, options: CallOptions = {}): Promise<T> {
   const method = options.method ?? "GET";
+  if (method !== "GET" && !csrfToken()) {
+    await fetch("/api/v1/auth/csrf", { credentials: "same-origin" }).catch(() => undefined);
+  }
   const headers = new Headers({ Accept: "application/json", "X-Tenant-ID": tenantId });
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
   if (method !== "GET") headers.set("X-CSRFToken", csrfToken());
@@ -56,3 +59,21 @@ export const inr = (v: unknown) =>
     : Number(v).toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 });
 
 export const pct = (v: unknown) => (v === null || v === undefined ? "—" : `${(Number(v) * 100).toFixed(1)}%`);
+
+/** Indian-style compact numbers: 12.3 L, 4.56 Cr. */
+export const compactIN = (v: unknown) => {
+  if (v === null || v === undefined || v === "") return "—";
+  const n = Number(v);
+  if (Math.abs(n) >= 1e7) return `${(n / 1e7).toFixed(2)} Cr`;
+  if (Math.abs(n) >= 1e5) return `${(n / 1e5).toFixed(2)} L`;
+  return n.toLocaleString("en-IN", { maximumFractionDigits: 0 });
+};
+
+export const signed = (v: unknown, digits = 2) =>
+  v === null || v === undefined || v === "" ? "—" : `${Number(v) > 0 ? "+" : ""}${Number(v).toFixed(digits)}`;
+
+export const tone = (v: unknown) =>
+  v === null || v === undefined || Number(v) === 0 ? "text-slate-300" : Number(v) > 0 ? "text-emerald-400" : "text-red-400";
+
+/** Round a price to the NSE tick (0.05 by default). */
+export const toTick = (v: number, tick = 0.05) => (Math.round(v / tick) * tick).toFixed(2);

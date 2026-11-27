@@ -143,6 +143,29 @@ class OrdersView(TenantScopedAPIView):
         return Response(OrderSerializer(order).data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
 
+class OrderPreviewView(TenantScopedAPIView):
+    """Dry run of a buy: allowed size, every risk check and the charges. Saves nothing."""
+
+    required_role = Role.VIEWER
+
+    def post(self, request):
+        account = _account(request)
+        signal = None
+        if request.data.get("signal"):
+            signal = Signal.objects.for_tenant(request.tenant).filter(pk=request.data["signal"]).first()
+            if signal is None:
+                raise exceptions.NotFound("Signal not found.", code="not_found")
+        try:
+            qty = int(request.data["quantity"]) if request.data.get("quantity") not in (None, "") else None
+            preview = services.preview_buy(account, signal=signal, symbol=request.data.get("symbol"), quantity=qty,
+                                           stop=request.data.get("stop"), target=request.data.get("target"))
+        except services.PaperError as exc:
+            _raise(exc)
+        except (ValueError, ArithmeticError) as exc:
+            raise exceptions.ValidationError({"order": [str(exc)]}) from None
+        return Response(_json_safe(preview))
+
+
 class OrderCancelView(TenantScopedAPIView):
     required_role = Role.ANALYST
 

@@ -178,3 +178,27 @@ def test_process_task_runs():
     from paper.tasks import process_all
 
     assert process_all.apply().get() == 0
+
+
+def test_order_preview_is_a_dry_run(desk, account, signal):
+    from_signal = desk(Role.VIEWER).post("/api/v1/paper/orders/preview", {"signal": str(signal.id)}, format="json")
+    assert from_signal.status_code == 200, from_signal.content
+    p = from_signal.json()
+    assert p["accepted"] is True and p["quantity"] == signal.quantity and p["symbol"] == "PULLA"
+    assert D(p["buy_charges"]) > 0 and D(p["round_trip_charges_at_target"]) > D(p["buy_charges"])
+    gross_target = (D(p["target"]) - D(p["entry_reference"])) * p["quantity"]
+    assert D(p["net_profit_at_target"]) == gross_target - D(p["round_trip_charges_at_target"])
+    assert D(p["net_loss_at_stop"]) < 0
+
+    manual = desk(Role.VIEWER).post("/api/v1/paper/orders/preview",
+                                    {"symbol": "pulla", "stop": "125", "target": "150", "quantity": "10"}, format="json").json()
+    assert manual["accepted"] is True and manual["quantity"] == 10 and manual["reward_risk"] is not None
+    poor = desk(Role.VIEWER).post("/api/v1/paper/orders/preview",
+                                  {"symbol": "PULLA", "stop": "125", "target": "135"}, format="json").json()
+    assert poor["accepted"] is False and poor["reasons"]
+    missing = desk(Role.VIEWER).post("/api/v1/paper/orders/preview", {"symbol": "PULLA"}, format="json")
+    assert missing.status_code == 400 and "levels_required" in missing.json()["error"]["details"]
+    zero = desk(Role.VIEWER).post("/api/v1/paper/orders/preview",
+                                  {"symbol": "PULLA", "stop": "125", "target": "150", "quantity": "-3"}, format="json")
+    assert zero.status_code == 400
+    assert PaperOrder.objects.count() == 0  # nothing was placed

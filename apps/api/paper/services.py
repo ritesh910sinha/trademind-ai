@@ -99,6 +99,63 @@ def open_account(tenant, *, starting_cash: Decimal, source, user=None) -> PaperA
     return account
 
 
+def _evaluate_buy(account: PaperAccount, *, signal: Signal | None = None, symbol: str | None = None,
+                  quantity: int | None = None, stop=None, target=None):
+    """Run a buy through the risk gate without saving anything. Returns (instrument, levels, decision, quantity)."""
+    tenant = account.tenant
+    # Buy: from an accepted signal, or manual with explicit stop and target.
+    if signal is not None:
+        if signal.tenant_id != tenant.id:
+            raise PaperError("Signal not found.", "not_found")
+        if signal.status != Signal.Status.ACCEPTED:
+            raise PaperError("Only signals accepted by the risk gate can be paper traded.", "signal_not_accepted")
+        instrument, levels, setup_qty = signal.instrument, signal.levels(), signal.quantity
+    else:
+        instrument = Instrument.objects.filter(symbol=(symbol or "").upper()).first()
+        if instrument is None:
+            raise PaperError("Unknown symbol.", "unknown_symbol")
+        ref = last_close(account, instrument)
+        if ref is None or stop in (None, "") or target in (None, ""):
+            raise PaperError("Manual buys need a symbol with price data, a stop and a target.", "levels_required")
+        levels, setup_qty = Levels(ref, D(str(stop)), D(str(target))), None
+    if quantity is not None and quantity < 1:
+        raise PaperError("Quantity must be at least 1.", "invalid_quantity")
+
+    policy_row = current_policy(tenant)
+    if policy_row is None:
+        raise PaperError("Set a risk policy first.", "risk_policy_required")
+    policy = policy_row.to_policy()
+    bars = list(Candle.objects.filter(source=account.source, instrument=instrument, interval=Candle.Interval.DAY)
+                .order_by("-start_at")[:20])
+    turnover = quant_risk.average_turnover([float(b.close) for b in bars], [b.volume for b in bars])
+    decision = quant_risk.evaluate(instrument.symbol, levels, policy, portfolio_state(account), avg_turnover=turnover)
+    qty = min(q for q in (quantity, decision.quantity) if q) if decision.accepted else (quantity or setup_qty or 1)
+    return instrument, levels, decision, max(qty, 1)
+
+
+def preview_buy(account: PaperAccount, **kwargs) -> dict:
+    """What a buy would do: the size the risk gate allows, every check, and the Indian charges, at the reference price."""
+    instrument, levels, decision, qty = _evaluate_buy(account, **kwargs)
+    ref = levels.entry_reference
+    buy = COSTS.buy(ref, qty)
+    sell_target = COSTS.sell(levels.target, qty)
+    sell_stop = COSTS.sell(levels.stop, qty)
+    risk_per_share = levels.entry_reference - levels.stop
+    reward_per_share = levels.target - levels.entry_reference
+    q = lambda v: v.quantize(D("0.01"))  # noqa: E731
+    return {
+        "symbol": instrument.symbol, "accepted": decision.accepted, "reasons": list(decision.reasons),
+        "checks": [c.__dict__ for c in decision.checks], "quantity": qty,
+        "entry_reference": ref, "stop": levels.stop, "target": levels.target,
+        "position_value": q(ref * qty), "cash": account.cash,
+        "risk_per_share": risk_per_share, "reward_risk": (reward_per_share / risk_per_share).quantize(D("0.01")) if risk_per_share > 0 else None,
+        "buy_charges": buy.total, "round_trip_charges_at_target": q(buy.total + sell_target.total),
+        "net_profit_at_target": q(reward_per_share * qty - buy.total - sell_target.total),
+        "net_loss_at_stop": q(-risk_per_share * qty - buy.total - sell_stop.total),
+        "fills_at": "next session open",
+    }
+
+
 @transaction.atomic
 def place_order(account: PaperAccount, user, *, side: str, signal: Signal | None = None, symbol: str | None = None,
                 quantity: int | None = None, stop=None, target=None, idempotency_key=None, request=None) -> tuple[PaperOrder, bool]:
@@ -121,31 +178,8 @@ def place_order(account: PaperAccount, user, *, side: str, signal: Signal | None
         record_audit("paper.order_placed", request=request, tenant=tenant, actor=user, subject=order, metadata={"side": "sell"})
         return order, True
 
-    # Buy: from an accepted signal, or manual with explicit stop and target.
-    if signal is not None:
-        if signal.tenant_id != tenant.id:
-            raise PaperError("Signal not found.", "not_found")
-        if signal.status != Signal.Status.ACCEPTED:
-            raise PaperError("Only signals accepted by the risk gate can be paper traded.", "signal_not_accepted")
-        instrument, levels, setup_qty = signal.instrument, signal.levels(), signal.quantity
-    else:
-        instrument = Instrument.objects.filter(symbol=(symbol or "").upper()).first()
-        if instrument is None:
-            raise PaperError("Unknown symbol.", "unknown_symbol")
-        ref = last_close(account, instrument)
-        if ref is None or stop is None or target is None:
-            raise PaperError("Manual buys need a symbol with price data, a stop and a target.", "levels_required")
-        levels, setup_qty = Levels(ref, D(str(stop)), D(str(target))), None
-
-    policy_row = current_policy(tenant)
-    if policy_row is None:
-        raise PaperError("Set a risk policy first.", "risk_policy_required")
-    policy = policy_row.to_policy()
-    bars = list(Candle.objects.filter(source=account.source, instrument=instrument, interval=Candle.Interval.DAY)
-                .order_by("-start_at")[:20])
-    turnover = quant_risk.average_turnover([float(b.close) for b in bars], [b.volume for b in bars])
-    decision = quant_risk.evaluate(instrument.symbol, levels, policy, portfolio_state(account), avg_turnover=turnover)
-    qty = min(q for q in (quantity, decision.quantity) if q) if decision.accepted else (quantity or setup_qty or 1)
+    instrument, levels, decision, qty = _evaluate_buy(account, signal=signal, symbol=symbol, quantity=quantity,
+                                                     stop=stop, target=target)
     order = PaperOrder.objects.create(
         tenant=tenant, account=account, signal=signal, instrument=instrument, side="buy", quantity=max(qty, 1),
         stop=levels.stop, target=levels.target, risk_checks=[c.__dict__ for c in decision.checks],

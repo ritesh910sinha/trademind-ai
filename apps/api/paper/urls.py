@@ -7,6 +7,7 @@ app_name = "paper"
 urlpatterns = [
     path("paper/account", views.AccountView.as_view(), name="account"),
     path("paper/orders", views.OrdersView.as_view(), name="orders"),
+    path("paper/orders/preview", views.OrderPreviewView.as_view(), name="order-preview"),
     path("paper/orders/<uuid:pk>/cancel", views.OrderCancelView.as_view(), name="order-cancel"),
     path("paper/trades", views.TradesView.as_view(), name="trades"),
     path("paper/ledger", views.LedgerView.as_view(), name="ledger"),
