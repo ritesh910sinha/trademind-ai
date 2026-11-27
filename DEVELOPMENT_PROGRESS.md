@@ -1,8 +1,8 @@
 # TradeMind AI — Development Progress
 
 **Updated:** 27 November 2026  
-**Current phase:** Stage 4 — signals and risk gate  
-**Status:** Stages 1–2 and the learning-from-trades plan merged. Stage 3 (PR #4) and Stage 4 (PR #5, stacked on #4) in review.
+**Current phase:** Stage 5 — backtest and paper trading  
+**Status:** Stages 1–4 merged. Stage 5a (backtester, PR #6) in review; Stage 5b (paper trading, journal, insights, web screens) next.
 
 ## Decisions (approved 27 November 2026)
 
@@ -53,7 +53,7 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 - Added `ARCHITECTURE.md` §13 with a three-layer approach: personal behaviour analytics and a strategy evidence ledger in the MVP; learned signal ranking only post-launch (new Stage 9). Pooled client trades are not used to train price prediction.
 - Folded the work into Stages 4–7, added schema entries (`consent_records`, `signal_outcomes`, `strategy_evidence_snapshots`, `journal_entries`, `broker_imports`, `behaviour_insights`, later `ml_datasets`/`ml_models`) and new compliance gates (DPDP, SEBI AI governance, PaRRVA). Recorded as decision 6 in §12.
 
-### Stage 3 — Quant foundation (in review, PR #4)
+### Stage 3 — Quant foundation (merged, PR #4)
 - **NSE calendar** (`trademind_quant.calendar`): Capital Market holidays and special sessions for 2024–2026 transcribed from NSE circulars, including ad-hoc election holidays, Budget-day weekend sessions, Muhurat sessions with their actual times and 2024 DR-drill sessions. Versioned (`nse-cm-2026.11.27`) with sources. `latest_closed_session(as_of)`; dates outside verified years raise an error instead of guessing.
 - **Bars and data quality:** `Bar` model; validation (timezone-aware, IST session date, positive/finite prices, OHLC consistency, volume, ordering/duplicates); `bars_as_of` hides any session not closed by `as_of`; gap detection against the calendar.
 - **Indicators:** SMA, EMA, RSI, MACD, Bollinger, true range, ATR, ADX/+DI/−DI, anchored VWAP, OBV, highest/lowest. Pure Python, warm-up periods explicit, non-finite input rejected. Tested with hand-computed cases, invariants, a no-look-ahead property test, and an independent pandas implementation of each formula.
@@ -69,7 +69,7 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 - Strategies have no demonstrated edge; that is Stage 5's job (backtests with costs, walk-forward, overfitting checks).
 - Corporate actions (splits/bonuses) are not handled; required before backtesting real data.
 
-### Stage 4 — Signals, risk gate, outcomes and explainable AI (in review, PR #5)
+### Stage 4 — Signals, risk gate, outcomes and explainable AI (merged, PR #5)
 - **Risk gate** (`trademind_quant.risk`): kill switch, price levels present, stop below entry, minimum reward-to-risk, maximum stop distance, minimum price, liquidity (20-session average traded value), no duplicate position, maximum open positions, and at least one lot after sizing. Every check is evaluated so rejections list every reason. Position size = min(risk budget ÷ risk per share, position cap, available cash), whole lots.
 - **Outcomes** (`trademind_quant.outcomes`): target / stop / expired / pending over a 10-session horizon using only closed sessions; gaps exit at the open; a bar touching both levels counts as a stop. Measured in R from the reference close (real fills and costs are Stage 5).
 - **Strategy scorecard** (`trademind_quant.evidence`): sample size, hit rate with Wilson interval, average R, profit factor, max drawdown in R; status incubating (<30 outcomes) / active / under review (average R ≤ 0).
@@ -85,9 +85,21 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 - Sector exposure limits need sector data; daily loss limits need the paper ledger (Stage 5).
 - No AI provider has been exercised against a live API in this environment; the adapter is tested with a mocked HTTP layer.
 
+### Stage 5a — Backtester (in review, PR #6)
+- **Costs** (`trademind_quant.costs`): Groww equity-delivery charges on NSE as of Nov 2026 — brokerage (lower of ₹20 or 0.1%, min ₹5), STT 0.1% both sides, NSE transaction ₹306.99/crore + ₹0.01 IPFT (from 1 Mar 2026), SEBI ₹10/crore, stamp duty 0.015% on buys, DP ₹20 per sell, GST 18% on brokerage/exchange/SEBI/DP. Versioned (`groww-nse-delivery-2026-03`). Slippage in basis points, rounded to the tick against the trader.
+- **Corporate actions:** split/bonus back-adjustment in the quant package; `corporate_actions` table; history loader applies them. Dividends recorded but returns are price-only.
+- **Engine** (`trademind_quant.backtest`): event-driven daily loop — entries at next open (skipped if the open gaps through stop/target), sized by the live risk gate against current equity/cash/positions; exits with gap, same-bar-stop-first and horizon rules; signals generated only from bars closed that day. Historical universe from listing dates; invalid symbols excluded and listed. Reproducible manifest: strategy hash, policy, cost model, calendar version, data source, SHA-256 data fingerprint.
+- **Metrics:** total return, CAGR, volatility, Sharpe, Sortino, max drawdown and its length, average exposure, trades, win rate, average R, profit factor, expectancy (₹), holding period, total charges and their share of gross P&L, turnover.
+- **Validation** (`trademind_quant.validation`): walk-forward parameter selection (train → test, rolling); probabilistic and deflated Sharpe ratio; probability of backtest overfitting by CSCV.
+- **App:** `backtest_runs` table; `POST /strategies/{id}/backtests` and `/walk-forward` (202, idempotent, analyst+, parameter grid ≤ 12 combinations, ≤ 3 years); `GET /backtests`, `/backtests/{id}`; `run_backtest` management command.
+
+**Exit criteria:** reproducible run manifest (same inputs → identical trades, metrics and manifest hash); no-look-ahead test (future bars change nothing); metrics include performance and exposure statistics. CI: 113 quant tests, 119 API tests.
+
+**Known limits:** no dividends in returns; corporate actions must be entered manually until a data vendor is chosen; pure-Python engine suits tens of symbols, not the full NSE universe (vectorise or move to a worker pool later); walk-forward selects by in-sample Sharpe only.
+
 ## Not started
 
-- Stages 5–9 (backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
+- Stage 5b (paper ledger, trade journal + consent, behaviour insights, web screens) and Stages 6–9 (backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
 - Source-level dependency/security/license audits of the referenced projects.
 - Market data provider selection and commercial license negotiation.
 - Indian securities counsel review.
@@ -102,4 +114,4 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 
 ## Next step
 
-Review and merge Stage 3 (#4), then Stage 4 (#5). Then Stage 5: backtester (conservative fills, Indian charges and slippage, historical universe, corporate actions, walk-forward, overfitting checks), paper trading ledger, trade journal with consent records and first behaviour insights (§13 layer 1), and web screens for strategies, signals and the risk policy.
+Review and merge Stage 5a (#6). Then Stage 5b: paper trading ledger (orders, fills, append-only ledger, idempotency, daily loss limit), trade journal linked to signals with DPDP consent records, first behaviour insights (§13 layer 1) with minimum-sample rules, and web screens for strategies, signals, backtests, risk policy and the paper portfolio.

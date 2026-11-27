@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Candle, Instrument, MarketDataSource
+from .models import Candle, CorporateAction, Instrument, MarketDataSource
 
 
 @admin.register(Instrument)
@@ -26,3 +26,11 @@ class CandleAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+
+@admin.register(CorporateAction)
+class CorporateActionAdmin(admin.ModelAdmin):
+    list_display = ["instrument", "kind", "ex_date", "old_shares", "new_shares", "cash_amount", "source"]
+    list_filter = ["kind"]
+    search_fields = ["instrument__symbol"]
