@@ -1,5 +1,7 @@
 from datetime import date, datetime, time, timedelta
 
+from django.utils import timezone
+
 from rest_framework import exceptions, serializers
 from rest_framework.response import Response
 
@@ -7,6 +9,7 @@ from core.pagination import DefaultCursorPagination
 from tenancy.views import TenantScopedAPIView
 
 from .models import Candle, Instrument, MarketDataSource
+from .overview import display_source, market_overview
 from .providers.fixture import IST
 
 MAX_CANDLES = 1000
@@ -107,3 +110,13 @@ class CandleListView(TenantScopedAPIView):
                 "candles": CandleSerializer(candles, many=True).data,
             }
         )
+
+
+class MarketOverviewView(TenantScopedAPIView):
+    """Quotes, technical stats and breadth for every listed instrument, from closed bars only."""
+
+    def get(self, request):
+        source = display_source(request.query_params.get("source") or None)
+        if source is None:
+            raise exceptions.NotFound("No displayable data source.", code="source_not_found")
+        return Response(market_overview(source, timezone.now()))

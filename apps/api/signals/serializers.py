@@ -3,7 +3,7 @@ from decimal import Decimal
 from rest_framework import serializers
 from trademind_quant.strategies import REGISTRY
 
-from .models import AgentAnalysis, RiskPolicyVersion, ScanRun, Signal, SignalOutcome, StrategyConfig, StrategyEvidenceSnapshot
+from .models import AgentAnalysis, BacktestRun, RiskPolicyVersion, ScanRun, Signal, SignalOutcome, StrategyConfig, StrategyEvidenceSnapshot
 
 
 class StrategyCreateSerializer(serializers.Serializer):
@@ -104,9 +104,41 @@ class RiskPolicySerializer(serializers.ModelSerializer):
             "max_stop_distance_pct": {"min_value": Decimal("0.1"), "max_value": Decimal("50")},
             "min_price": {"min_value": Decimal("0")},
             "min_avg_turnover": {"min_value": Decimal("0")},
+            "max_daily_loss_pct": {"min_value": Decimal("0.1"), "max_value": Decimal("100")},
         }
 
 
 class KillSwitchSerializer(serializers.Serializer):
     engaged = serializers.BooleanField()
     reason = serializers.CharField(max_length=200, required=False, allow_blank=True, default="")
+
+
+class BacktestCreateSerializer(serializers.Serializer):
+    start = serializers.DateField()
+    end = serializers.DateField()
+    source = serializers.SlugField(required=False, default="fixture")
+    horizon_sessions = serializers.IntegerField(required=False, default=10, min_value=1, max_value=60)
+    slippage_bps = serializers.DecimalField(required=False, default=Decimal("10"), max_digits=6, decimal_places=2,
+                                            min_value=Decimal("0"), max_value=Decimal("500"))
+
+
+class WalkForwardCreateSerializer(BacktestCreateSerializer):
+    param_grid = serializers.DictField(child=serializers.ListField())
+    train_sessions = serializers.IntegerField(required=False, default=120, min_value=40, max_value=1000)
+    test_sessions = serializers.IntegerField(required=False, default=40, min_value=20, max_value=500)
+
+
+class BacktestSummarySerializer(serializers.ModelSerializer):
+    strategy = serializers.CharField(source="strategy_id")
+    source = serializers.CharField(source="source.code")
+    risk_policy_version = serializers.IntegerField(source="risk_policy.version")
+
+    class Meta:
+        model = BacktestRun
+        fields = ["id", "kind", "strategy", "source", "risk_policy_version", "start_date", "end_date", "config",
+                  "status", "metrics", "summary", "error", "created_at", "started_at", "finished_at"]
+
+
+class BacktestDetailSerializer(BacktestSummarySerializer):
+    class Meta(BacktestSummarySerializer.Meta):
+        fields = BacktestSummarySerializer.Meta.fields + ["manifest", "equity_curve", "trades", "skipped_entries", "folds"]

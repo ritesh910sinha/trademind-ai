@@ -53,6 +53,7 @@ INSTALLED_APPS = [
     "audit",
     "marketdata",
     "signals",
+    "paper",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -148,6 +149,8 @@ CELERY_BEAT_SCHEDULE = {
     "dispatch-outbox": {"task": "audit.dispatch_outbox", "schedule": 10.0},
     # 16:45 IST on weekdays, after the NSE close: update signal outcomes and strategy evidence.
     "evaluate-signal-outcomes": {"task": "signals.evaluate_outcomes", "schedule": crontab(minute=15, hour=11, day_of_week="1-5")},
+    # 16:50 IST on weekdays: fill pending paper orders and apply stops/targets for the day's session.
+    "process-paper-accounts": {"task": "paper.process_all", "schedule": crontab(minute=20, hour=11, day_of_week="1-5")},
 }
 
 # Optional AI explanations (ARCHITECTURE.md §4). Disabled unless explicitly configured.
