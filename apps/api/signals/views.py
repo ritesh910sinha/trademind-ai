@@ -12,9 +12,10 @@ from marketdata.models import MarketDataSource
 from tenancy.models import Role
 from tenancy.views import TenantScopedAPIView
 
-from . import services, tasks
-from .models import ScanRun, Signal, SignalOutcome, StrategyConfig
+from . import backtests, services, tasks
+from .models import BacktestRun, ScanRun, Signal, SignalOutcome, StrategyConfig
 from .serializers import (
+    BacktestCreateSerializer, BacktestDetailSerializer, BacktestSummarySerializer, WalkForwardCreateSerializer,
     KillSwitchSerializer, RiskPolicySerializer, RunCreateSerializer, ScanRunSerializer, SignalDetailSerializer,
     SignalSerializer, StrategyCreateSerializer, StrategySerializer,
 )
@@ -184,3 +185,57 @@ class KillSwitchView(TenantScopedAPIView):
         record_audit("risk.kill_switch_engaged" if engaged else "risk.kill_switch_released", request=request,
                      actor=request.user, subject=policy, metadata={"reason": body.validated_data["reason"]})
         return Response(RiskPolicySerializer(policy).data, status=status.HTTP_201_CREATED)
+
+
+class _BacktestCreateBase(TenantScopedAPIView):
+    required_role = Role.ANALYST
+    kind = BacktestRun.Kind.BACKTEST
+    serializer_class = BacktestCreateSerializer
+
+    def post(self, request, pk):
+        strategy = _strategy_or_404(request, pk)
+        body = self.serializer_class(data=request.data)
+        body.is_valid(raise_exception=True)
+        data = dict(body.validated_data)
+        source = MarketDataSource.objects.filter(code=data.pop("source"), state=MarketDataSource.State.ACTIVE).first()
+        if source is None:
+            raise exceptions.ValidationError({"source": ["Unknown or disabled data source."]})
+        start, end = data.pop("start"), data.pop("end")
+        key = request.headers.get("Idempotency-Key", "").strip()[:128] or None
+        try:
+            with transaction.atomic():
+                run, created = backtests.create_backtest(
+                    request.tenant, strategy, kind=self.kind, source=source, start=start, end=end, config=data,
+                    user=request.user, idempotency_key=key,
+                )
+                if created:
+                    transaction.on_commit(lambda: tasks.execute_backtest.delay(str(run.id)))
+        except services.RiskPolicyRequired as exc:
+            raise Conflict(str(exc), code="risk_policy_required") from None
+        except (backtests.BacktestRequestError, ValueError, TypeError) as exc:
+            raise exceptions.ValidationError({"request": [str(exc)]}) from None
+        return Response({**BacktestSummarySerializer(run).data, "status_url": f"/api/v1/backtests/{run.id}"},
+                        status=status.HTTP_202_ACCEPTED)
+
+
+class StrategyBacktestView(_BacktestCreateBase):
+    pass
+
+
+class StrategyWalkForwardView(_BacktestCreateBase):
+    kind = BacktestRun.Kind.WALK_FORWARD
+    serializer_class = WalkForwardCreateSerializer
+
+
+class BacktestListView(TenantScopedAPIView):
+    def get(self, request):
+        qs = BacktestRun.objects.for_tenant(request.tenant).select_related("source", "risk_policy")
+        if request.query_params.get("strategy"):
+            qs = qs.filter(strategy_id=request.query_params["strategy"])
+        return Response(BacktestSummarySerializer(qs[:100], many=True).data)
+
+
+class BacktestDetailView(TenantScopedAPIView):
+    def get(self, request, pk):
+        run = get_object_or_404(BacktestRun.objects.for_tenant(request.tenant).select_related("source", "risk_policy"), pk=pk)
+        return Response(BacktestDetailSerializer(run).data)

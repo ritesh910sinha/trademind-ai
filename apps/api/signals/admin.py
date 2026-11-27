@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AgentAnalysis, RiskPolicyVersion, ScanRun, Signal, SignalOutcome, StrategyConfig, StrategyEvidenceSnapshot
+from .models import AgentAnalysis, BacktestRun, RiskPolicyVersion, ScanRun, Signal, SignalOutcome, StrategyConfig, StrategyEvidenceSnapshot
 
 
 class ReadOnlyAdmin(admin.ModelAdmin):
@@ -38,3 +38,10 @@ class SignalAdmin(ReadOnlyAdmin):
 admin.site.register(SignalOutcome, ReadOnlyAdmin)
 admin.site.register(StrategyEvidenceSnapshot, ReadOnlyAdmin)
 admin.site.register(AgentAnalysis, ReadOnlyAdmin)
+
+
+
+@admin.register(BacktestRun)
+class BacktestRunAdmin(ReadOnlyAdmin):
+    list_display = ["created_at", "tenant", "strategy", "kind", "start_date", "end_date", "status"]
+    list_filter = ["kind", "status"]

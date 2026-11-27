@@ -8,6 +8,7 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -264,3 +265,44 @@ class AgentAnalysis(models.Model):
     class Meta:
         db_table = "agent_analyses"
         ordering = ["-created_at"]
+
+
+class BacktestRun(models.Model):
+    class Kind(models.TextChoices):
+        BACKTEST = "backtest", "Backtest"
+        WALK_FORWARD = "walk_forward", "Walk-forward"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    strategy = models.ForeignKey(StrategyConfig, on_delete=models.PROTECT, related_name="backtests")
+    source = models.ForeignKey(MarketDataSource, on_delete=models.PROTECT, related_name="+")
+    risk_policy = models.ForeignKey(RiskPolicyVersion, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.BACKTEST)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    config = models.JSONField(default=dict, encoder=DjangoJSONEncoder)
+    status = models.CharField(max_length=16, choices=ScanRun.Status.choices, default=ScanRun.Status.QUEUED)
+    manifest = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    metrics = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    equity_curve = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    trades = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    skipped_entries = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    folds = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    summary = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    error = models.TextField(blank=True)
+    idempotency_key = models.CharField(max_length=128, null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        db_table = "backtest_runs"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "idempotency_key"], condition=Q(idempotency_key__isnull=False),
+                                    name="uniq_backtest_idempotency_key"),
+            models.CheckConstraint(condition=Q(end_date__gte=models.F("start_date")), name="backtest_dates_ordered"),
+        ]
