@@ -15,6 +15,19 @@ from . import services
 from .models import ConsentRecord, JournalEntry, PaperAccount, PaperLedgerEntry, PaperOrder, PaperTrade
 
 
+def _json_safe(value):
+    """API convention: money and prices as strings, dates as ISO strings."""
+    if isinstance(value, Decimal):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _json_safe(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(v) for v in value]
+    if hasattr(value, "isoformat"):
+        return value.isoformat()
+    return value
+
+
 def _raise(exc: services.PaperError):
     if exc.code in {"paper_account_exists", "risk_policy_required"}:
         raise Conflict(str(exc), code=exc.code)
@@ -76,7 +89,7 @@ class AccountView(TenantScopedAPIView):
         return Role.ADMIN if self.request.method == "POST" else Role.VIEWER
 
     def get(self, request):
-        return Response(services.portfolio(_account(request)))
+        return Response(_json_safe(services.portfolio(_account(request))))
 
     def post(self, request):
         try:
@@ -92,7 +105,7 @@ class AccountView(TenantScopedAPIView):
             account = services.open_account(request.tenant, starting_cash=cash, source=source, user=request.user)
         except services.PaperError as exc:
             _raise(exc)
-        return Response(services.portfolio(account), status=status.HTTP_201_CREATED)
+        return Response(_json_safe(services.portfolio(account)), status=status.HTTP_201_CREATED)
 
 
 class OrdersView(TenantScopedAPIView):
@@ -209,4 +222,4 @@ class JournalDetailView(TenantScopedAPIView):
 class InsightsView(TenantScopedAPIView):
     def get(self, request):
         _require_journal_consent(request)
-        return Response(services.user_insights(request.tenant, request.user))
+        return Response(_json_safe(services.user_insights(request.tenant, request.user)))

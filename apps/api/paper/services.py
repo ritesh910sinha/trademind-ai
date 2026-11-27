@@ -273,6 +273,7 @@ def _process_session(account: PaperAccount, session) -> dict:
 def process_account(account: PaperAccount, as_of: datetime | None = None) -> dict:
     """Process every closed session since the last run, in order. Idempotent."""
     as_of = as_of or timezone.now()
+    account = PaperAccount.objects.get(pk=account.pk)  # never trust a caller's possibly stale copy
     calendar = load_nse_calendar()
     try:
         latest = calendar.latest_closed_session(as_of)
