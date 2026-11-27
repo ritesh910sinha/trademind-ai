@@ -9,6 +9,7 @@ urlpatterns = [
     path("api/v1/", include("audit.urls")),
     path("api/v1/", include("marketdata.urls")),
     path("api/v1/", include("signals.urls")),
+    path("api/v1/", include("paper.urls")),
 ]
 
 handler404 = "core.views.not_found"

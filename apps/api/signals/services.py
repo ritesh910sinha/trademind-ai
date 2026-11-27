@@ -40,6 +40,10 @@ def create_policy_version(tenant, *, user=None, note: str = "", **limits) -> Ris
     previous = current_policy(tenant)
     values = {f: getattr(previous, f) for f in RiskPolicyVersion.LIMIT_FIELDS} if previous else {}
     values.update({k: v for k, v in limits.items() if k in RiskPolicyVersion.LIMIT_FIELDS})
+    for f in RiskPolicyVersion.LIMIT_FIELDS:
+        model_field = RiskPolicyVersion._meta.get_field(f)
+        if f not in values and model_field.has_default():
+            values[f] = model_field.get_default()
     missing = [f for f in RiskPolicyVersion.LIMIT_FIELDS if f not in values]
     if missing:
         raise ValueError(f"Missing risk limits: {missing}")

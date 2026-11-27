@@ -67,6 +67,7 @@ class RiskPolicyVersion(models.Model):
     max_stop_distance_pct = models.DecimalField(**PCT)
     min_price = models.DecimalField(**MONEY)
     min_avg_turnover = models.DecimalField(**MONEY)
+    max_daily_loss_pct = models.DecimalField(**PCT, default=Decimal("2.00"))
     kill_switch = models.BooleanField(default=False)
     change_note = models.CharField(max_length=200, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -76,7 +77,7 @@ class RiskPolicyVersion(models.Model):
 
     LIMIT_FIELDS = (
         "capital", "risk_per_trade_pct", "max_position_pct", "max_open_positions", "min_reward_risk",
-        "max_stop_distance_pct", "min_price", "min_avg_turnover", "kill_switch",
+        "max_stop_distance_pct", "min_price", "min_avg_turnover", "max_daily_loss_pct", "kill_switch",
     )
 
     class Meta:
@@ -107,7 +108,8 @@ class RiskPolicyVersion(models.Model):
             capital=self.capital, risk_per_trade_pct=self.risk_per_trade_pct, max_position_pct=self.max_position_pct,
             max_open_positions=self.max_open_positions, min_reward_risk=self.min_reward_risk,
             max_stop_distance_pct=self.max_stop_distance_pct, min_price=self.min_price,
-            min_avg_turnover=self.min_avg_turnover, kill_switch=self.kill_switch, version=self.label,
+            min_avg_turnover=self.min_avg_turnover, max_daily_loss_pct=self.max_daily_loss_pct,
+            kill_switch=self.kill_switch, version=self.label,
         )
 
 

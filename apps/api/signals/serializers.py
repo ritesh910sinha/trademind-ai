@@ -104,6 +104,7 @@ class RiskPolicySerializer(serializers.ModelSerializer):
             "max_stop_distance_pct": {"min_value": Decimal("0.1"), "max_value": Decimal("50")},
             "min_price": {"min_value": Decimal("0")},
             "min_avg_turnover": {"min_value": Decimal("0")},
+            "max_daily_loss_pct": {"min_value": Decimal("0.1"), "max_value": Decimal("100")},
         }
 
 

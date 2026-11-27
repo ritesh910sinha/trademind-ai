@@ -24,6 +24,7 @@ class RiskPolicy:
     max_stop_distance_pct: Decimal = D("10")
     min_price: Decimal = D("20")
     min_avg_turnover: Decimal = D("10000000")  # ₹1 crore average daily traded value
+    max_daily_loss_pct: Decimal = D("2")  # stop new entries after realised losses of 2% of capital in a session
     kill_switch: bool = False
     version: str = "unversioned"
 
@@ -36,6 +37,8 @@ class RiskPolicy:
             raise ValueError("max_position_pct must be in (0, 100]")
         if self.max_open_positions < 1:
             raise ValueError("max_open_positions must be at least 1")
+        if not D(0) < self.max_daily_loss_pct <= D(100):
+            raise ValueError("max_daily_loss_pct must be in (0, 100]")
 
 
 @dataclass(frozen=True)
@@ -43,10 +46,11 @@ class PortfolioState:
     open_positions: int = 0
     held_symbols: frozenset[str] = field(default_factory=frozenset)
     available_cash: Decimal | None = None  # None: use policy capital
+    realized_pnl_today: Decimal = D(0)  # net realised P&L in the current session (negative = loss)
 
     def with_position(self, symbol: str, cost: Decimal, capital: Decimal) -> "PortfolioState":
         cash = (self.available_cash if self.available_cash is not None else capital) - cost
-        return PortfolioState(self.open_positions + 1, self.held_symbols | {symbol}, cash)
+        return PortfolioState(self.open_positions + 1, self.held_symbols | {symbol}, cash, self.realized_pnl_today)
 
 
 @dataclass(frozen=True)
@@ -108,6 +112,8 @@ def evaluate(
         checks.append(RiskCheck(name, bool(passed), str(value), str(limit)))
 
     check("kill_switch_off", not policy.kill_switch, "engaged" if policy.kill_switch else "off", "off")
+    loss_limit = (policy.capital * policy.max_daily_loss_pct / 100).quantize(D("0.01"))
+    check("daily_loss_limit", state.realized_pnl_today > -loss_limit, state.realized_pnl_today, f"> -{loss_limit}")
     check("has_price_levels", levels is not None, "present" if levels else "missing", "entry, stop and target")
     if levels is None:
         return RiskDecision(False, 0, D(0), D(0), tuple(checks), policy.version)
