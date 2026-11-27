@@ -1,8 +1,8 @@
 # TradeMind AI — Development Progress
 
 **Updated:** 27 November 2026  
-**Current phase:** Stage 3 — quant foundation  
-**Status:** Stages 1–2 and the learning-from-trades plan merged. Stage 3 built, in review.
+**Current phase:** Stage 4 — signals and risk gate  
+**Status:** Stages 1–2 and the learning-from-trades plan merged. Stage 3 (PR #4) and Stage 4 (PR #5, stacked on #4) in review.
 
 ## Decisions (approved 27 November 2026)
 
@@ -69,9 +69,25 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 - Strategies have no demonstrated edge; that is Stage 5's job (backtests with costs, walk-forward, overfitting checks).
 - Corporate actions (splits/bonuses) are not handled; required before backtesting real data.
 
+### Stage 4 — Signals, risk gate, outcomes and explainable AI (in review, PR #5)
+- **Risk gate** (`trademind_quant.risk`): kill switch, price levels present, stop below entry, minimum reward-to-risk, maximum stop distance, minimum price, liquidity (20-session average traded value), no duplicate position, maximum open positions, and at least one lot after sizing. Every check is evaluated so rejections list every reason. Position size = min(risk budget ÷ risk per share, position cap, available cash), whole lots.
+- **Outcomes** (`trademind_quant.outcomes`): target / stop / expired / pending over a 10-session horizon using only closed sessions; gaps exit at the open; a bar touching both levels counts as a stop. Measured in R from the reference close (real fills and costs are Stage 5).
+- **Strategy scorecard** (`trademind_quant.evidence`): sample size, hit rate with Wilson interval, average R, profit factor, max drawdown in R; status incubating (<30 outcomes) / active / under review (average R ≤ 0).
+- **Signals app:** tenant-scoped strategy configs (config-hashed), versioned and immutable risk policies with an audited kill switch, scan runs (async, idempotency key, failure recorded), immutable signals storing evidence, risk checks and policy version, outcomes for **every** signal (accepted or rejected), evidence snapshots. Open accepted signals count as positions until the Stage 5 paper ledger. Daily outcome/evidence task at 16:45 IST on weekdays.
+- **AI explanations (optional, off by default):** provider abstraction with a standard-library Anthropic adapter, enabled only with `LLM_PROVIDER`, `LLM_MODEL` and an API key. Runs after the risk decision and is stored separately. Strict JSON schema; every non-trivial number must already be in the evidence; promotional claims ("guaranteed", "risk-free") rejected; errors and invalid output are recorded and never affect the signal.
+- **API:** `/strategies/catalog`, `/strategies` (create: analyst+), `/strategies/{id}`, `/strategies/{id}/runs` (202 + `Idempotency-Key`), `/strategies/{id}/evidence`, `/runs/{id}`, `/signals`, `/signals/{id}`, `/risk/policy` (update: admin+), `/risk/kill-switch` (admin+).
+
+**Exit criteria:** tests show that AI unavailability, errors and invented numbers cannot change a signal or bypass the risk gate; every rule in the risk gate can reject a candidate; every signal gets an outcome record computed without look-ahead. CI: 89 quant tests, 107 API tests.
+
+**Known limits / carried forward:**
+- No web screens for strategies/signals yet (API only); planned alongside Stage 5 paper trading.
+- Risk decisions are stored on the signal row rather than a separate `risk_decisions` table; split it out if signals are ever re-evaluated.
+- Sector exposure limits need sector data; daily loss limits need the paper ledger (Stage 5).
+- No AI provider has been exercised against a live API in this environment; the adapter is tested with a mocked HTTP layer.
+
 ## Not started
 
-- Stages 4–9 (signals and risk gate, backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
+- Stages 5–9 (backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
 - Source-level dependency/security/license audits of the referenced projects.
 - Market data provider selection and commercial license negotiation.
 - Indian securities counsel review.
@@ -86,4 +102,4 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 
 ## Next step
 
-Review and merge Stage 3. Then Stage 4: persisted strategies/scan runs/signals with evidence snapshots, the deterministic risk policy and position sizing, signal outcome tracking (§13 layer 2), and an optional LLM explanation layer that cannot bypass the risk gate.
+Review and merge Stage 3 (#4), then Stage 4 (#5). Then Stage 5: backtester (conservative fills, Indian charges and slippage, historical universe, corporate actions, walk-forward, overfitting checks), paper trading ledger, trade journal with consent records and first behaviour insights (§13 layer 1), and web screens for strategies, signals and the risk policy.
