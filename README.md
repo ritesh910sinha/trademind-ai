@@ -2,7 +2,7 @@
 
 Research and paper-trading platform for NSE cash equities with a swing-trading workflow. Deterministic quantitative analysis, with optional LLM explanations that can never place orders or invent prices.
 
-**Status:** Stage 3 (quant foundation: NSE calendar, indicators, strategies, scanner). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for what's done.
+**Status:** Stage 4 (signals, risk gate, outcome tracking, optional AI explanations). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for what's done.
 
 > Research and education only. Not investment advice. The MVP has no live order placement.
 
@@ -59,7 +59,7 @@ docker compose -f infra/compose.yaml exec api python manage.py run_scan --strate
     --as-of 2026-11-27T16:30:00+05:30 --param rsi_low=35 --json
 ```
 
-Results are research output on synthetic data, not advice. Saving results as signals comes in Stage 4.
+Results are research output on synthetic data, not advice. To save results as risk-checked signals, set a risk policy (`PUT /api/v1/risk/policy`) and start a run through the API.
 
 > **Upgrading from Stage 1?** Stage 2 introduces a custom user model, so reset the local database once: `docker compose -f infra/compose.yaml down -v`, then start again.
 
@@ -92,6 +92,13 @@ Base path `/api/v1`. JSON only; decimals are strings; instants are UTC.
 | `GET /audit-events` | tenant admin/owner | This tenant's audit trail |
 | `GET /instruments?symbol=` | tenant member | Instrument list (cursor-paginated) |
 | `GET /candles?instrument=&start=&end=` | tenant member | Daily bars with source, licence-use and `as_of` metadata |
+| `GET /strategies/catalog`, `GET /strategies`, `GET /strategies/{id}` | tenant member | Built-in strategies and this tenant's saved configs |
+| `POST /strategies` | analyst+ | Save a strategy config (`name`, `params`) |
+| `POST /strategies/{id}/runs` | analyst+ | Start a scan (202; optional `Idempotency-Key`) |
+| `GET /runs/{id}`, `GET /signals`, `GET /signals/{id}` | tenant member | Run status; signals with risk checks, evidence, outcome, AI analysis |
+| `GET /strategies/{id}/evidence` | tenant member | Strategy scorecard from real signal outcomes (R multiples) |
+| `GET /risk/policy` · `PUT /risk/policy` | member · admin+ | Risk limits; every change is a new audited version |
+| `POST /risk/kill-switch` | admin+ | `{"engaged": true}` rejects every new candidate until released |
 
 - **Tenant:** send `X-Tenant-ID: <uuid>`; optional if you belong to exactly one tenant. Tenants you don't belong to return 404.
 - **Unsafe requests** (POST etc.) need the `X-CSRFToken` header from the `csrftoken` cookie.

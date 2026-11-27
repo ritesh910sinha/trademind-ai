@@ -8,6 +8,7 @@ urlpatterns = [
     path("api/v1/", include("tenancy.urls")),
     path("api/v1/", include("audit.urls")),
     path("api/v1/", include("marketdata.urls")),
+    path("api/v1/", include("signals.urls")),
 ]
 
 handler404 = "core.views.not_found"

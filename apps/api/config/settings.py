@@ -6,6 +6,7 @@ No secrets are stored in source.
 import os
 from pathlib import Path
 
+from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -51,6 +52,7 @@ INSTALLED_APPS = [
     "tenancy",
     "audit",
     "marketdata",
+    "signals",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -144,7 +146,14 @@ CELERY_TASK_ACKS_LATE = True
 CELERY_WORKER_PREFETCH_MULTIPLIER = 1
 CELERY_BEAT_SCHEDULE = {
     "dispatch-outbox": {"task": "audit.dispatch_outbox", "schedule": 10.0},
+    # 16:45 IST on weekdays, after the NSE close: update signal outcomes and strategy evidence.
+    "evaluate-signal-outcomes": {"task": "signals.evaluate_outcomes", "schedule": crontab(minute=15, hour=11, day_of_week="1-5")},
 }
+
+# Optional AI explanations (ARCHITECTURE.md §4). Disabled unless explicitly configured.
+LLM_PROVIDER = env("LLM_PROVIDER", "disabled")
+LLM_MODEL = env("LLM_MODEL", "")
+ANTHROPIC_API_KEY = env("ANTHROPIC_API_KEY", "")
 
 # REST API (ARCHITECTURE.md §6): JSON only, session auth for the same-origin web app,
 # authenticated by default, decimals as strings, one error envelope, throttled.
