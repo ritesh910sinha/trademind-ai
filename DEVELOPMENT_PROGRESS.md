@@ -2,7 +2,7 @@
 
 **Updated:** 27 November 2026  
 **Current phase:** Stage 5 — backtest and paper trading  
-**Status:** Stages 1–4 merged. Stage 5a (backtester, PR #6) in review; Stage 5b (paper trading, journal, insights, web screens) next.
+**Status:** Stages 1–4 merged. Stage 5a (backtester, PR #6) and Stage 5b (paper trading, journal, insights, web screens, PR #7, stacked on #6) in review. Stage 5 complete once both merge.
 
 ## Decisions (approved 27 November 2026)
 
@@ -97,9 +97,21 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 
 **Known limits:** no dividends in returns; corporate actions must be entered manually until a data vendor is chosen; pure-Python engine suits tens of symbols, not the full NSE universe (vectorise or move to a worker pool later); walk-forward selects by in-sample Sharpe only.
 
+### Stage 5b — Paper trading, journal, insights, web screens (in review, PR #7)
+- **Risk gate:** new daily loss limit (default 2% of capital in realised losses per session) in the quant package and risk policy.
+- **Paper trading** (`paper` app): one virtual account per workspace; orders from accepted signals (risk gate re-run against the paper portfolio) or manual buys with stop/target; manual sells; cancel; `Idempotency-Key` required. Orders fill at the next session open with slippage and Groww/NSE charges; gaps through stop/target, the kill switch, the daily loss limit and insufficient cash reject the fill. Open positions exit automatically at stop/target/horizon. Append-only cash ledger; closed round trips recorded. Sessions are processed in order and idempotently (daily at 16:50 IST, or "Process now" for admins); the task refreshes synthetic data first.
+- **Consent (DPDP):** append-only consent records for journal/insights, broker import and product improvement; withdrawing journal consent erases the user's journal entries; every change audited.
+- **Journal:** notes on paper trades and manual entries for trades made elsewhere (consent required).
+- **Behaviour insights** (`trademind_quant.insights`): disposition ratio, stop adherence/oversizing, size after a loss, per-setup win rate with Wilson interval and average R, cost drag — each withheld below 20 trades and always showing its sample size.
+- **Web screens:** tabs for Overview, Strategies (create from the catalogue, run scans, start backtests), Signals (conditions, risk checks, outcome, AI explanation, one-click paper trade), Backtests (metrics, equity curve, trades, walk-forward summary), Paper trading (portfolio, positions, orders, closed trades), Journal (consent, insights, entries) and Risk (policy form, kill switch). Role-aware: viewers read, analysts trade and scan, admins change policy and paper account.
+
+**Exit criteria:** insights show sample size and are withheld below the minimum (tested); paper fills, exits, ledger and idempotency tested end to end. CI: 120 quant, 129 API and 6 web tests.
+
+**Known limits:** one paper account per workspace (no reset); orders are market-at-next-open only; insights cover paper and manually entered trades until broker import (Stage 6).
+
 ## Not started
 
-- Stage 5b (paper ledger, trade journal + consent, behaviour insights, web screens) and Stages 6–9 (backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
+- Stage 6 (Groww read-only) needs a Groww account and API key; Stage 7 needs legal, data-licensing and security sign-off; Stage 8 needs separate written approval; Stage 9 is post-launch. (backtest/paper, Groww read-only, SaaS readiness, execution review, learned ranking).
 - Source-level dependency/security/license audits of the referenced projects.
 - Market data provider selection and commercial license negotiation.
 - Indian securities counsel review.
@@ -114,4 +126,4 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 
 ## Next step
 
-Review and merge Stage 5a (#6). Then Stage 5b: paper trading ledger (orders, fills, append-only ledger, idempotency, daily loss limit), trade journal linked to signals with DPDP consent records, first behaviour insights (§13 layer 1) with minimum-sample rules, and web screens for strategies, signals, backtests, risk policy and the paper portfolio.
+Merge #6 then #7. Stage 6 (Groww read-only: holdings, positions, trade history, CSV import into the journal) can start as soon as a Groww Trade API key is available; CSV import can be built before that.

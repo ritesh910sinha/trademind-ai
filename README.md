@@ -2,7 +2,7 @@
 
 Research and paper-trading platform for NSE cash equities with a swing-trading workflow. Deterministic quantitative analysis, with optional LLM explanations that can never place orders or invent prices.
 
-**Status:** Stage 5a (backtester with Indian charges, walk-forward and overfitting checks). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for what's done.
+**Status:** Stage 5 (backtester, paper trading, journal with consent, behaviour insights, full web UI). See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the design and [`DEVELOPMENT_PROGRESS.md`](DEVELOPMENT_PROGRESS.md) for what's done.
 
 > Research and education only. Not investment advice. The MVP has no live order placement.
 
@@ -108,6 +108,11 @@ Base path `/api/v1`. JSON only; decimals are strings; instants are UTC.
 | `POST /strategies/{id}/backtests` | analyst+ | Backtest (`start`, `end`, optional `horizon_sessions`, `slippage_bps`); 202 |
 | `POST /strategies/{id}/walk-forward` | analyst+ | Walk-forward with `param_grid` (≤ 12 combinations), `train_sessions`, `test_sessions`; 202 |
 | `GET /backtests`, `GET /backtests/{id}` | tenant member | Metrics, manifest, equity curve, trades; walk-forward folds, DSR and PBO |
+| `GET /paper/account` · `POST /paper/account` | member · admin+ | Paper portfolio; open the workspace's virtual account |
+| `GET/POST /paper/orders`, `POST /paper/orders/{id}/cancel` | member · analyst+ | Paper orders (`signal`, or `symbol`+`stop`+`target`, or `side: sell`); `Idempotency-Key` required |
+| `GET /paper/trades`, `GET /paper/ledger`, `POST /paper/process` | member · admin+ (process) | Closed trades, cash ledger, process sessions now |
+| `GET/POST /consents` | signed-in member | Your consent per purpose; withdrawing journal consent erases your journal |
+| `GET/POST /journal`, `DELETE /journal/{id}`, `GET /insights` | member with consent | Your journal and behaviour insights |
 
 - **Tenant:** send `X-Tenant-ID: <uuid>`; optional if you belong to exactly one tenant. Tenants you don't belong to return 404.
 - **Unsafe requests** (POST etc.) need the `X-CSRFToken` header from the `csrftoken` cookie.
