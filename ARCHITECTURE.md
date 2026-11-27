@@ -105,6 +105,13 @@ All tenant-owned tables include `tenant_id`; tenant-owned unique keys and foreig
 | `broker_snapshots` | Tenant, connection, snapshot type, broker timestamp, retrieval timestamp, payload hash, normalized data. |
 | `audit_events` | Tenant, actor, action, subject, request/correlation ID, timestamp, redacted before/after metadata; append-only permissions. |
 | `outbox_events` | Transactional outbox for reliable asynchronous job/event delivery. |
+| `consent_records` | Tenant, user, purpose code, notice version, granted/withdrawn timestamps, channel. Append-only; current state derived from latest event. See §13. |
+| `signal_outcomes` | Signal, evaluation horizon, outcome (target/stop/expired/invalidated), max favourable/adverse excursion, realised R, data source, evaluated-at. Computed for **every** signal, taken or not. |
+| `strategy_evidence_snapshots` | Strategy version, evaluation window, sample size, hit rate, expectancy, drawdown, deflated Sharpe / overfitting estimates, lifecycle status (incubating/active/under review/retired). |
+| `journal_entries` | Tenant, user, source (paper/broker import/manual), optional links to signal and risk decision, planned entry/stop/target/quantity, actual fills/exit/charges, holding time, rule violations, optional tags/notes. |
+| `broker_imports` | Tenant, user, broker, file or sync reference, content hash, row counts, parse errors, imported-at. Raw files deleted after parsing per retention policy. |
+| `behaviour_insights` | Tenant, user, insight type, metric values, sample size, confidence interval, period, generator version, shown/dismissed timestamps. |
+| `ml_datasets`, `ml_models` (post-launch) | Dataset manifest (sources, date range, feature/label versions, consent snapshot hash); model registry (version, training data manifest, validation metrics, approval, status, kill switch). |
 
 Avoid storing duplicate candle series from multiple sources without a clear source identity. Model symbol aliases and effective dates to reduce survivorship/look-up errors. Backtest universe membership must be historical (`instrument_memberships` or equivalent), not today's NSE list retroactively applied.
 
@@ -157,6 +164,9 @@ Licensed real-time/historical data and redistribution rights; API subscriptions;
 - Retail API algorithmic trading requirements and timelines have changed. SEBI's 2025 circular and subsequent extension provide phased broker/exchange obligations with the framework applying from 1 April 2026. Broker onboarding, order tagging, static IP or other controls must be confirmed against current Groww/exchange implementation before any execution is enabled.
 - NSE's data policy requires purpose-specific licensing, and commercial use/redistribution terms are agreement-dependent. A simulated paper product using live exchange data also requires a purpose/terms review; do not assume paper trading is an allowed data use.
 - Maintain auditable recommendation rationale, input data/source timestamps, model/schema/version, risk decision, and customer consent/usage records as counsel determines applicable. No returns or profitability claims without reproducible, out-of-sample evidence.
+- **Personal data (DPDP Act 2023 / DPDP Rules 2025):** consent is the primary lawful basis; it must be specific to a stated purpose, preceded by a notice, and withdrawable as easily as it was given, after which processing stops and data is erased unless another law requires retention. Most operational obligations apply from about May 2027. Trade history is treated as sensitive financial data even though the Act has no separate category. See §13.
+- **AI governance:** SEBI consulted on responsible AI/ML use in June 2025 and, as of November 2026, has said final guidelines will cover disclosure, accountability and human oversight, with kill switches and data controls discussed. Design for these now: disclose AI use to users, keep model versions and decisions auditable, keep a human-controlled kill switch, and never let a model bypass the risk gate.
+- **Performance claims:** SEBI's Past Risk and Return Verification Agency (PaRRVA) is operational for IAs, RAs and algo providers, and only PaRRVA-verified metrics may be shown to clients from May 2028. TradeMind shows no public strategy performance figures; strategy evidence (§13) is internal or shown to a user only about their own trades, until counsel advises otherwise.
 
 ## 10. MVP roadmap and acceptance gates
 
@@ -166,11 +176,12 @@ Licensed real-time/historical data and redistribution rights; API subscriptions;
 | 1 — Skeleton | Monorepo, Docker Compose, Postgres/Redis, Django API, React shell, health checks, env template, CI. | Fresh clone boots from documented steps; no secrets committed. |
 | 2 — Identity/data boundary | Authentication, tenant membership/roles, audit/outbox, rate limits; instrument and data-source schemas; fixture provider. | Cross-tenant isolation tests and migrations pass; all data has provenance/freshness. |
 | 3 — Quant foundation | Indicator library and deterministic strategy framework; NSE session/calendar adapter; scanner over fixtures then licensed data. | Critical calculations have unit tests; as-of/no-lookahead and malformed/stale data checks demonstrated. |
-| 4 — Explainable opportunities | Candidate schema, evidence snapshots, optional LLM provider abstraction with strict JSON schema; deterministic risk policy. | LLM unavailable/malformed output cannot bypass risk or create unsupported prices; every candidate can be rejected. |
-| 5 — Backtest + paper | Conservative fills, charges/slippage model, capital/position state, historical universe and corporate actions, OOS/walk-forward, paper ledger. | Reproducible run manifest; no look-ahead leakage checks; metrics include requested performance and exposure statistics. |
-| 6 — Groww read-only | Secure broker credential lifecycle; account, holdings, positions, funds and available quotes/history as officially supported. | Sandbox/controlled integration evidence, rate-limit handling, token rotation, no live order path. |
-| 7 — SaaS readiness | Subscription entitlements, tenant ops, licensed multi-tenant data arrangement, support/audit/retention, privacy/security review. | Legal and data licensing sign-off, penetration/security review, tested restore/incident procedures. |
+| 4 — Explainable opportunities | Candidate schema, evidence snapshots, optional LLM provider abstraction with strict JSON schema; deterministic risk policy. **Signal outcome tracking and strategy evidence ledger (§13, layer 2).** | LLM unavailable/malformed output cannot bypass risk or create unsupported prices; every candidate can be rejected. Every signal gets an outcome record without look-ahead. |
+| 5 — Backtest + paper | Conservative fills, charges/slippage model, capital/position state, historical universe and corporate actions, OOS/walk-forward, paper ledger. **Trade journal linked to plan, consent records, personal behaviour analytics v1 (§13, layer 1).** | Reproducible run manifest; no look-ahead leakage checks; metrics include requested performance and exposure statistics. Insights show sample size and are withheld below minimum samples. |
+| 6 — Groww read-only | Secure broker credential lifecycle; account, holdings, positions, funds and available quotes/history as officially supported. **Broker CSV import (Groww, Zerodha) and API trade history into the journal; plan-vs-actual comparison.** | Sandbox/controlled integration evidence, rate-limit handling, token rotation, no live order path. Imports are idempotent and consent-gated. |
+| 7 — SaaS readiness | Subscription entitlements, tenant ops, licensed multi-tenant data arrangement, support/audit/retention, privacy/security review. **DPDP readiness: notices, per-purpose consent, withdrawal and erasure flows, retention, minimum aggregation thresholds.** | Legal and data licensing sign-off, penetration/security review, tested restore/incident procedures. Withdrawal-to-erasure tested end to end. |
 | 8 — Execution consideration (not committed) | Only after separate written approval and broker/exchange/regulatory review; adapter order methods remain disabled until then. | Broker/API and exchange requirements satisfied; kill switch, reconciliation, idempotency, static IP/network rules, staged rollout and monitoring approved. |
+| 9 — Learned signal ranking (post-launch, not committed) | §13 layer 3: meta-labelling model trained on signal outcomes and market data, run in shadow mode, then as a ranking input only. | Beats the rule-based baseline out of sample in walk-forward tests and in at least 3 months of shadow mode; overfitting checks pass; model registry, disclosure and kill switch in place; legal review of SEBI AI guidelines then in force. |
 
 ## 11. Initial repository structure
 
@@ -209,6 +220,78 @@ This is a proposal, not an instruction to create all these directories now. Keep
 4. Approve no public/paid recommendations and no live order placement in MVP pending Indian legal and broker/exchange review.
 5. Confirm whether MVP is initially single-tenant for the owner's account while retaining tenant-safe schema from day one, or multi-tenant at launch. Recommendation: tenant-safe schema from day one, but defer customer onboarding/subscriptions.
 
+**Awaiting approval (added 27 November 2026):**
+
+6. Approve the three-layer "learning from trades" approach in §13: personal behaviour analytics and a strategy evidence ledger in the MVP; machine-learned signal ranking only after launch, behind the Stage 9 gate. Do **not** train price-prediction models on pooled client trades.
+
+## 13. Learning from trades
+
+**Status:** Proposed 27 November 2026; awaiting approval (§12, decision 6).
+
+### 13.1 Question and recommendation
+
+*Should TradeMind learn from the trades users make on the platform and train a model for better prediction?*
+
+**Recommendation:** yes to learning, no to training a price-prediction model on pooled client trades. Learn in three layers, in this order:
+
+1. **Personal behaviour analytics** (MVP, Stage 5–6): measure each user's own habits from their own trades and show them where they lose money. Deterministic statistics; the LLM only narrates computed numbers.
+2. **Strategy evidence ledger** (MVP, Stage 4): track the real outcome of every signal TradeMind issues, whether or not anyone traded it, and demote strategies whose live evidence does not hold up.
+3. **Learned signal ranking** (post-launch, Stage 9): only once layer 2 has enough history, train a model that *ranks or filters* rule-generated signals (meta-labelling). It is trained mainly on signal outcomes and market data, not on personal trade data, and it can never override the risk gate.
+
+### 13.2 Evidence behind the recommendation
+
+- **The biggest, best-documented losses come from behaviour, not missing predictions.** Indian studies repeatedly find the disposition effect (selling winners too early, holding losers too long) among retail investors; an ISB study attributed retail investors' recurring losses to the disposition effect and overconfidence, and IIT Madras research (2023) found disposition-prone Indian investors had lower portfolio performance, with the effect stronger in volatile markets. SEBI's FY26 study found 87.7% of individual F&O traders lost money, with poor risk management a recurring theme. These are measurable from a user's own trades, which makes layer 1 the most direct value.
+- **Pooled client trades are a weak training set for prediction.** Most of the labels would describe losing behaviour; sample sizes are small relative to market noise; paper trades differ from real-money behaviour; and patterns shift with market regime. Research on backtest overfitting (Bailey, Borwein, López de Prado and Zhu) shows that the probability of selecting an overfit strategy grows quickly with the number of variations tried, and the deflated Sharpe ratio exists precisely to correct for that selection bias. A model fitted to a few thousand retail trades would be highly exposed to this.
+- **Signal outcomes are a better training set than client trades.** Recording the outcome of *every* issued signal avoids the selection bias of only seeing trades users chose to take, needs no personal data, and grows automatically with the scanner. This is why layer 3 trains on layer 2's data.
+- **Competitors validate layer 1 but miss the plan.** Trading journals with AI coaching are now standard: TraderSync offers an AI coach, Edgewonk focuses on psychology, and TradesViz offers AI Q&A over trade data. Indian journals (TradesViz India, JournalPlus, VestAI, EdgeLog and others) already import Zerodha and Groww CSVs. They all analyse *executions after the fact*. TradeMind also holds the *plan* (signal, risk decision, intended size and stop), so it can measure plan-vs-actual discipline, which journals cannot. That is the differentiator; a plain journal is not.
+- **Data access is practical.** Groww's Trade API exposes order and trade history alongside holdings and positions, and users can export transaction reports as CSV; Zerodha users can download their tradebook from Console. CSV import gives value before any API subscription.
+
+### 13.3 Layer 1 — personal behaviour analytics
+
+| Insight | How it is computed (deterministic) |
+|---|---|
+| Disposition ratio | Median holding time of losing trades ÷ winning trades; share of trades closed below planned stop vs above planned target. |
+| Plan adherence | Share of trades with a plan; size vs planned size; exits vs planned stop/target; trades that violated the user's own risk policy or overrode a rejection. |
+| Revenge / tilt sizing | Position size or trade frequency after one or more consecutive losses vs baseline. |
+| Setup expectancy | Win rate, average win/loss in R and expectancy per strategy, setup tag or time window, with confidence intervals. |
+| Cost drag | Charges and slippage as a share of gross P&L. |
+
+Rules: insights are shown only above a minimum sample (initially 20 closed trades per bucket) and always show the sample size. Wording describes the user's past behaviour; it does not recommend securities. The LLM may summarise the computed numbers but may not invent statistics, and every figure links back to the underlying trades.
+
+### 13.4 Layer 2 — strategy evidence ledger
+
+- After each signal's expiry or horizon, record target/stop/expiry outcome, maximum favourable and adverse excursion, and realised R, using only data available after issue (no look-ahead).
+- Maintain per-strategy-version evidence snapshots with sample size, expectancy and drawdown, and correct for multiple testing (deflated Sharpe, probability of backtest overfitting) when comparing variants.
+- Lifecycle: *incubating* (paper only) → *active* → *under review* when live evidence falls materially below backtest expectations → *retired*. Status changes are audited.
+- Evidence is internal. Nothing here is published as a performance claim (§9, PaRRVA).
+
+### 13.5 Layer 3 — learned signal ranking (post-launch)
+
+- **Task:** meta-labelling, meaning estimating the probability that a rule-generated signal reaches its target before its stop, to rank or filter signals. Not free-form price prediction.
+- **Training data:** layer 2 outcomes plus market features. Personal trade data is used only for that user's own personalisation, and only with the optional "improve TradeMind" consent.
+- **Validation:** walk-forward with purged and embargoed cross-validation; report deflated Sharpe and probability of backtest overfitting; must beat the rule-only baseline out of sample, then run in shadow mode for at least 3 months before influencing what users see.
+- **Controls:** model registry with dataset manifests and consent snapshot; human approval for promotion; monitoring for drift; one-click kill switch back to rule-only ranking; user-facing disclosure that AI ranks signals; the deterministic risk gate always has the final say.
+
+### 13.6 Consent and data design (DPDP)
+
+| Purpose | Default | Notes |
+|---|---|---|
+| Journal and personal analytics | Asked when the user turns on the journal | Needed to provide the feature; the user's own data only. |
+| Broker import (CSV or API) | Asked per broker connection or upload | Read-only; raw files deleted after parsing. |
+| Improve TradeMind (pseudonymised use in strategy evaluation and models) | **Off** | Separate, optional, never bundled with the above. |
+
+- Withdrawal is one click and as easy as granting. On withdrawal, processing stops, the data is erased or excluded from future datasets, and models trained on it are retrained on the next scheduled cycle (documented retention policy).
+- Training datasets use pseudonymous IDs and no direct identifiers; every dataset records the consent snapshot it was built from.
+- Any cross-user statistic requires a minimum group size (initially 20 users) before it is computed or shown.
+- Consent events are append-only and auditable (`consent_records`).
+
+### 13.7 Explicitly out of scope
+
+- Training a price-prediction model on pooled client trades.
+- "What top traders are buying" or copy-trading features built from user data.
+- Selling model outputs as buy/sell recommendations without SEBI registration and legal sign-off.
+- Public win-rate or return claims for strategies.
+
 ## References reviewed
 
 - [OpenAlgo repository and license](https://github.com/marketcalls/openalgo), [OpenAlgo releases](https://github.com/marketcalls/openalgo/releases)
@@ -218,4 +301,11 @@ This is a proposal, not an instruction to create all these directories now. Keep
 - [Groww Trade API docs](https://groww.in/trade-api/docs), [Groww cURL docs: auth/rates](https://groww.in/trade-api/docs/curl)
 - [NSE Data Sharing & Usage Policy](https://betanseapi.nseindia.com/static/market-data/nse-data-policy)
 - [SEBI Research Analyst guidance, 8 Jan 2025](https://www.sebi.gov.in/legal/circulars/jan-2025/guidelines-for-research-analysts_90634.html), [SEBI IA Master Circular, 27 Jun 2025](https://www.sebi.gov.in/legal/master-circulars/jun-2025/master-circular-for-investment-advisers_94821.html)
+- §13 and related gates (reviewed 27 Nov 2026):
+  - Behaviour: [Arora & Rajendran (IIT Madras), disposition effect and anchoring in Indian investors, JRFM 2023](https://www.mdpi.com/1911-8074/16/8/349); [ISB study on retail investor losses (Business Standard)](https://www.business-standard.com/article/markets/retail-investors-tend-to-lose-in-stock-markets-says-isb-study-112120100043_1.html); [SEBI FY26 F&O study coverage (Business Today, 14 Nov 2026)](https://www.businesstoday.in/personal-finance/story/87-7-of-fo-traders-lost-money-in-fy26-despite-sebi-curbs-why-retail-investors-keep-losing-567419-2026-11-14)
+  - Overfitting: [Bailey et al., The Probability of Backtest Overfitting](https://papers.ssrn.com/abstract=2326253); [Bailey & López de Prado, The Deflated Sharpe Ratio](https://papers.ssrn.com/abstract=2460551)
+  - Competitors: [Tradervue 2026 journal comparison](https://www.tradervue.com/blog/best-trading-journal); [Edgewonk vs TraderSync](https://tradingjournalcom.netlify.app/blog/edgewonk-vs-tradersync); [TradesViz India](https://www.tradesviz.com/in/trading-journal-india/); [JournalPlus India guide](https://journalplus.co/best/indian-traders); [VestAI India journal list](https://www.vestai.io/learn/best-trading-journal-apps-india)
+  - Data access: [Groww orders/trades API](https://groww.in/trade-api/docs/curl/orders); [Groww API overview (Groww blog)](https://groww.in/blog/api-trading-on-groww); [TradesViz Groww export steps](https://www.tradesviz.com/how-to-export-trades/groww/)
+  - Privacy: [DPDP Act 2023](https://www.indiacode.nic.in/bitstream/123456789/22037/2/a2023-22.pdf); [PIB: DPDP Rules notified, Nov 2025](https://static.pib.gov.in/WriteReadData/specificdocs/documents/2025/nov/doc20251117695301.pdf); [DSCI consent FAQ](https://www.dsci.in/files/content/documents/2025/consent-management.pdf); [TÜV SÜD on the 18-month timeline](https://www.tuvsud.com/en-ae/resource-centre/blogs/dpdp-rules-2025-understanding-the-new-compliance-impact)
+  - SEBI AI and performance claims: [AI/ML consultation coverage (Business Standard)](https://www.business-standard.com/markets/news/sebi-proposes-ai-ml-guidelines-for-market-participants-125062001137_1.html); [SEBI chair on forthcoming AI guidelines (Angel One, 16 Nov 2026)](https://www.angelone.in/news/market-updates/sebi-to-issue-ai-usage-guidelines-for-capital-markets-sebi-chairman-tuhin-kanta-pandey); [kill switch and data controls (Moneylife, Aug 2026)](https://www.moneylife.in/article/ai-in-markets-sebi-to-mandate-human-oversight-kill-switches-and-data-controls-says-pandey/81406.html); [SEBI PaRRVA press release, Apr 2026](https://www.sebi.gov.in/sebi_data/attachdocs/apr-2026/1777472194521.pdf); [PaRRVA deadlines (Business Standard)](https://www.business-standard.com/markets/news/sebi-parrva-framework-performance-verification-deadlines-126042901492_1.html)
 - [SEBI retail algorithmic trading circular, 4 Feb 2025](https://www.sebi.gov.in/legal/circulars/feb-2025/safer-participation-of-retail-investors-in-algorithmic-trading_91614.html), [extension circular, Sep 2025](https://www.sebi.gov.in/sebi_data/attachdocs/sep-2025/1759232056254.pdf)

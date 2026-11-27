@@ -2,7 +2,7 @@
 
 **Updated:** 27 November 2026  
 **Current phase:** Stage 2 — identity and data boundary  
-**Status:** Stage 1 merged. Stage 2 built, CI green, in review.
+**Status:** Stages 1 and 2 merged. Learning-from-trades plan proposed (awaiting approval). Next: Stage 3.
 
 ## Decisions (approved 27 November 2026)
 
@@ -32,7 +32,7 @@
 
 CI passed on the PR and after merge. A full `docker compose up` on a developer machine is still to be confirmed.
 
-### Stage 2 — Identity and data boundary (in review, PR #2)
+### Stage 2 — Identity and data boundary (merged, PR #2)
 - **Identity:** custom user model (UUID, email login, case-insensitive), session auth for the same-origin web app, CSRF-protected login, logout, `/me`. MFA flag stored; enforcement deferred to Stage 7.
 - **Tenancy:** tenants, memberships with roles (viewer < analyst < admin < owner). Server-side tenant resolution from `X-Tenant-ID`; non-member tenants return 404 so IDs can't be probed; `for_tenant()` refuses unscoped queries. `create_tenant` command for the single-owner start.
 - **Audit and outbox:** append-only audit events enforced in the ORM and by a PostgreSQL trigger; login success/failure (failed-login emails stored only as a hash), logout and tenant creation are audited. Transactional outbox with retry/backoff, dispatched every 10 s by Celery beat.
@@ -47,6 +47,11 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 - Instruments/candles are shared reference data, not tenant-owned; per-tenant data licensing is revisited before multi-tenant launch (Stage 7).
 - Tenant FKs are single-column, not composite `(tenant_id, id)`; isolation is enforced in query scoping and tested. Postgres row-level security remains an option.
 - Lock files (`package-lock.json`, Python lock) and a CI secret-scanning step are still to add; the authoring workspace has no package registry access.
+
+### Plan update — learning from trades (proposed, awaiting approval)
+- Researched retail trader behaviour in India, AI trading journals (global and Indian), broker trade-history access, DPDP consent rules, SEBI's forthcoming AI guidelines and PaRRVA, and backtest-overfitting literature.
+- Added `ARCHITECTURE.md` §13 with a three-layer approach: personal behaviour analytics and a strategy evidence ledger in the MVP; learned signal ranking only post-launch (new Stage 9). Pooled client trades are not used to train price prediction.
+- Folded the work into Stages 4–7, added schema entries (`consent_records`, `signal_outcomes`, `strategy_evidence_snapshots`, `journal_entries`, `broker_imports`, `behaviour_insights`, later `ml_datasets`/`ml_models`) and new compliance gates (DPDP, SEBI AI governance, PaRRVA). Recorded as decision 6 in §12.
 
 ## Not started
 
@@ -65,4 +70,4 @@ CI passed on the PR and after merge. A full `docker compose up` on a developer m
 
 ## Next step
 
-Review and merge Stage 2. Then Stage 3: indicator library (SMA, EMA, RSI, MACD, Bollinger, ATR, VWAP, ADX…), deterministic strategy interface, NSE session/holiday calendar, input-data validation with no-look-ahead checks, and a scanner over fixture data.
+Approve or edit §13 (decision 6). Then Stage 3: indicator library (SMA, EMA, RSI, MACD, Bollinger, ATR, VWAP, ADX…), deterministic strategy interface, NSE session/holiday calendar, input-data validation with no-look-ahead checks, and a scanner over fixture data.
