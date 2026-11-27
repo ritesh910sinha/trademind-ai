@@ -47,6 +47,7 @@ def test_lot_size_rounding():
         (dict(state=PortfolioState(available_cash=D("100"))), "quantity_at_least_one_lot"),
         (dict(policy=RiskPolicy(capital=D("500000"), kill_switch=True)), "kill_switch_off"),
         (dict(levels=None), "has_price_levels"),
+        (dict(state=PortfolioState(realized_pnl_today=D("-10000"))), "daily_loss_limit"),
     ],
 )
 def test_every_rule_can_reject(kwargs, reason):
@@ -84,3 +85,9 @@ def test_decision_serialises():
     d = evaluate("ABC", lv(), POLICY, PortfolioState(), avg_turnover=LIQUID).to_dict()
     assert d["accepted"] is True and d["quantity"] == 500
     assert {c["name"] for c in d["checks"]} >= {"reward_to_risk", "liquidity", "kill_switch_off"}
+
+
+def test_daily_loss_limit_boundary():
+    just_under = PortfolioState(realized_pnl_today=D("-9999.99"))  # limit is 2% of ₹5 lakh = ₹10,000
+    assert evaluate("ABC", lv(), POLICY, just_under, avg_turnover=LIQUID).accepted
+    assert PortfolioState(realized_pnl_today=D("-5")).with_position("X", D("1"), D("10")).realized_pnl_today == D("-5")

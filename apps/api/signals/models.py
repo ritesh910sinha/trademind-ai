@@ -8,6 +8,7 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.serializers.json import DjangoJSONEncoder
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
@@ -66,6 +67,7 @@ class RiskPolicyVersion(models.Model):
     max_stop_distance_pct = models.DecimalField(**PCT)
     min_price = models.DecimalField(**MONEY)
     min_avg_turnover = models.DecimalField(**MONEY)
+    max_daily_loss_pct = models.DecimalField(**PCT, default=Decimal("2.00"))
     kill_switch = models.BooleanField(default=False)
     change_note = models.CharField(max_length=200, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
@@ -75,7 +77,7 @@ class RiskPolicyVersion(models.Model):
 
     LIMIT_FIELDS = (
         "capital", "risk_per_trade_pct", "max_position_pct", "max_open_positions", "min_reward_risk",
-        "max_stop_distance_pct", "min_price", "min_avg_turnover", "kill_switch",
+        "max_stop_distance_pct", "min_price", "min_avg_turnover", "max_daily_loss_pct", "kill_switch",
     )
 
     class Meta:
@@ -106,7 +108,8 @@ class RiskPolicyVersion(models.Model):
             capital=self.capital, risk_per_trade_pct=self.risk_per_trade_pct, max_position_pct=self.max_position_pct,
             max_open_positions=self.max_open_positions, min_reward_risk=self.min_reward_risk,
             max_stop_distance_pct=self.max_stop_distance_pct, min_price=self.min_price,
-            min_avg_turnover=self.min_avg_turnover, kill_switch=self.kill_switch, version=self.label,
+            min_avg_turnover=self.min_avg_turnover, max_daily_loss_pct=self.max_daily_loss_pct,
+            kill_switch=self.kill_switch, version=self.label,
         )
 
 
@@ -264,3 +267,44 @@ class AgentAnalysis(models.Model):
     class Meta:
         db_table = "agent_analyses"
         ordering = ["-created_at"]
+
+
+class BacktestRun(models.Model):
+    class Kind(models.TextChoices):
+        BACKTEST = "backtest", "Backtest"
+        WALK_FORWARD = "walk_forward", "Walk-forward"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name="+")
+    strategy = models.ForeignKey(StrategyConfig, on_delete=models.PROTECT, related_name="backtests")
+    source = models.ForeignKey(MarketDataSource, on_delete=models.PROTECT, related_name="+")
+    risk_policy = models.ForeignKey(RiskPolicyVersion, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=16, choices=Kind.choices, default=Kind.BACKTEST)
+    start_date = models.DateField()
+    end_date = models.DateField()
+    config = models.JSONField(default=dict, encoder=DjangoJSONEncoder)
+    status = models.CharField(max_length=16, choices=ScanRun.Status.choices, default=ScanRun.Status.QUEUED)
+    manifest = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    metrics = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    equity_curve = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    trades = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    skipped_entries = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    folds = models.JSONField(default=list, blank=True, encoder=DjangoJSONEncoder)
+    summary = models.JSONField(default=dict, blank=True, encoder=DjangoJSONEncoder)
+    error = models.TextField(blank=True)
+    idempotency_key = models.CharField(max_length=128, null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    objects = TenantQuerySet.as_manager()
+
+    class Meta:
+        db_table = "backtest_runs"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["tenant", "idempotency_key"], condition=Q(idempotency_key__isnull=False),
+                                    name="uniq_backtest_idempotency_key"),
+            models.CheckConstraint(condition=Q(end_date__gte=models.F("start_date")), name="backtest_dates_ordered"),
+        ]

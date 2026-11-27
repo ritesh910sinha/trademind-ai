@@ -115,3 +115,37 @@ class Candle(models.Model):
 
     def __str__(self) -> str:
         return f"{self.instrument} {self.interval} {self.start_at:%Y-%m-%d}"
+
+
+class CorporateAction(models.Model):
+    """Splits and bonuses back-adjust earlier prices in backtests; dividends are recorded only."""
+
+    class Kind(models.TextChoices):
+        SPLIT = "split", "Split"
+        BONUS = "bonus", "Bonus"
+        DIVIDEND = "dividend", "Dividend"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    instrument = models.ForeignKey(Instrument, on_delete=models.PROTECT, related_name="corporate_actions")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    ex_date = models.DateField()
+    old_shares = models.PositiveIntegerField(null=True, blank=True, help_text="Split/bonus: shares before (e.g. 1).")
+    new_shares = models.PositiveIntegerField(null=True, blank=True, help_text="Split/bonus: shares after (e.g. 5).")
+    cash_amount = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True, help_text="Dividend per share.")
+    source = models.CharField(max_length=255, blank=True, help_text="Exchange announcement or data vendor reference.")
+    announced_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "corporate_actions"
+        ordering = ["ex_date"]
+        constraints = [
+            models.UniqueConstraint(fields=["instrument", "kind", "ex_date"], name="uniq_corporate_action"),
+            models.CheckConstraint(
+                condition=Q(kind="dividend") | Q(old_shares__isnull=False, new_shares__isnull=False, old_shares__gt=0, new_shares__gt=0),
+                name="corporate_action_ratio_required",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.instrument} {self.kind} {self.ex_date}"

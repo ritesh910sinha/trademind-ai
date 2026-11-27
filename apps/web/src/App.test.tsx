@@ -104,3 +104,31 @@ test("existing session goes straight to the dashboard and can sign out", async (
   fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
   expect(await screen.findByRole("heading", { name: "Sign in" })).toBeInTheDocument();
 });
+
+test("tabs load each screen with the tenant header", async () => {
+  const calls = mockApi({
+    "GET /api/v1/health/ready": ready,
+    "GET /api/v1/me": { status: 200, body: me },
+    "GET /api/v1/instruments": instruments,
+    "GET /api/v1/risk/policy": { status: 200, body: { version: 3, capital: "500000.00", risk_per_trade_pct: "1.00", max_position_pct: "20.00", max_open_positions: 5, min_reward_risk: "1.50", max_stop_distance_pct: "10.00", min_price: "20.00", min_avg_turnover: "10000000.00", max_daily_loss_pct: "2.00", kill_switch: true } },
+    "GET /api/v1/signals": { status: 200, body: { results: [{ id: "s1", symbol: "DEMOALPHA", session_date: "2026-11-26", status: "accepted", entry_reference: "100.00", stop: "95.00", target: "110.00", quantity: 50, outcome: null }] } },
+    "GET /api/v1/paper/account": { status: 404, body: { error: { code: "paper_account_required", message: "No paper account yet." } } },
+  });
+  render(<App />);
+  await screen.findByText("alice@example.com");
+
+  fireEvent.click(screen.getByRole("tab", { name: "Risk" }));
+  expect(await screen.findByText("Risk policy v3")).toBeInTheDocument();
+  expect(screen.getByText("ENGAGED")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Release kill switch" })).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Signals" }));
+  expect(await screen.findByText("DEMOALPHA")).toBeInTheDocument();
+
+  fireEvent.click(screen.getByRole("tab", { name: "Paper trading" }));
+  expect(await screen.findByText("Start paper trading")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Open paper account" })).toBeInTheDocument();
+
+  const riskCall = calls.find((c) => c.key === "GET /api/v1/risk/policy");
+  expect(new Headers(riskCall?.init?.headers).get("X-Tenant-ID")).toBe("t1");
+});
